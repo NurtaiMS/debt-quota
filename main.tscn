@@ -1,0 +1,27 @@
+[gd_scene format=3 uid="uid://xaxxu5twt7av"]
+
+[ext_resource type="PackedScene" uid="uid://3djibecy6ffn" path="res://player.tscn" id="1_ig7tw"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_bhunq"]
+size = Vector2(640, 40)
+
+[node name="Main" type="Node2D" unique_id=71464591]
+
+[node name="Floor" type="StaticBody2D" parent="." unique_id=1399139289]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Floor" unique_id=1848069877]
+position = Vector2(320, 340)
+shape = SubResource("RectangleShape2D_bhunq")
+
+[node name="ColorRect" type="ColorRect" parent="Floor" unique_id=1523656375]
+offset_top = 320.0
+offset_right = 640.0
+offset_bottom = 360.0
+color = Color(0.08627451, 0.7137255, 0.3137255, 1)
+
+[node name="Node2D" parent="." unique_id=1383272659 instance=ExtResource("1_ig7tw")]
+position = Vector2(-2, 51)
+
+[node name="Level1" type="Node2D" parent="." unique_id=1255501601]
+
+[node name="TileMapLayer" type="TileMapLayer" parent="Level1" unique_id=1632948990]
