@@ -1,0 +1,17 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://trophy.gd" id="1_trophy"]
+[ext_resource type="Texture2D" uid="uid://claeey35pquiv" path="res://Assets/Pixel Art Icon Pack - RPG/Misc/Golden Coin.png" id="2_coin"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_trophy"]
+radius = 14.0
+
+[node name="Trophy" type="Area2D" groups=["trophy"]]
+monitorable = false
+script = ExtResource("1_trophy")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_coin")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_trophy")
