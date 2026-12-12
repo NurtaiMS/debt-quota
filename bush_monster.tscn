@@ -415,17 +415,15 @@ radius = 440.0
 motion_mode = 1
 script = ExtResource("1_3np4y")
 speed = 50.0
-max_hp = 6
+max_hp = 2
 knockback_resistance = 0.8
-attack_damage = 2
 attack_range = 120.0
 attack_reach = 160.0
 attack_cooldown = 1.8
 hurt_interrupts_attack = false
 drop_resource = "wood"
-drop_min = 2
-drop_max = 3
-heal_drop_chance = 0.35
+drop_min = 1
+drop_max = 2
 
 [node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="." unique_id=289066251]
 scale = Vector2(4, 4)

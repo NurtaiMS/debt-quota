@@ -8,8 +8,14 @@ signal died
 @export var attack_reach: float = 28.0
 @export var attack_origin: Vector2 = Vector2(0.0, 20.0)
 @export var attack_hitbox_delay: float = 0.15
-@export var max_hp: int = 5
+## 6 = числу делений полоски HP в HUD (Loading_bar1.png), 1 деление = 1 HP.
+@export var max_hp: int = 6
 @export var invuln_time: float = 0.6
+@export_group("Walk & Dash")
+## Ходьба: зажат Shift (действие "walk") или стик геймпада отклонён слабо.
+@export var walk_speed_factor: float = 0.5
+@export var dash_speed: float = 520.0
+@export var dash_cooldown: float = 0.45
 
 @onready var animated_sprite: AnimatedSprite2D = $AnimatedSprite2D
 @onready var attack_area: Area2D = $AttackArea
@@ -23,15 +29,53 @@ var _hurt_knockback: Vector2 = Vector2.ZERO
 var _controls_enabled: bool = true
 var _attack_combo: int = 1
 var _attack_prefix: String = "attack1_"
+var _is_dashing: bool = false
+var _dash_timer: float = 0.0
+var _dash_cd: float = 0.0
+var _dash_dir: Vector2 = Vector2.DOWN
+var _hurt_timer: float = 0.0     # оглушение: играет hurt_*, движение заблокировано
+var _heal_timer: float = 0.0     # heal_* играет, пока игрок стоит
+var _walking: bool = false
+var _dead: bool = false
+var _torch: PointLight2D       # тёплый свет вокруг героя: разгорается к ночи
 
 func _ready() -> void:
 	if not is_in_group("player"):
 		add_to_group("player")
+	apply_upgrades()
 	hp = max_hp
 	attack_area.monitoring = false
 	attack_area.position = attack_origin + last_dir * attack_reach
 	# Отложенно, чтобы HUD успел подключиться к сигналу.
 	health_changed.emit.call_deferred(hp, max_hp)
+	_setup_torch()
+
+
+func _setup_torch() -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1, 1, 1, 1))
+	grad.set_color(1, Color(1, 1, 1, 0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 128
+	tex.height = 128
+	_torch = PointLight2D.new()
+	_torch.texture = tex
+	_torch.texture_scale = 4.0
+	_torch.color = Color(1.0, 0.78, 0.5)
+	_torch.position = attack_origin       # на уровне пояса
+	_torch.energy = 0.0
+	add_child(_torch)
+
+
+func _process(_delta: float) -> void:
+	if _torch:
+		# Днём свет не нужен, ночью — мягкий круг ~250px вокруг героя.
+		_torch.energy = GameState.darkness() * 0.9
+		_torch.visible = _torch.energy > 0.02
 
 ## Включает/выключает управление и движение игрока (выход с уровня, смерть).
 func set_controls_enabled(enabled: bool) -> void:
@@ -40,6 +84,11 @@ func set_controls_enabled(enabled: bool) -> void:
 	if not enabled:
 		velocity = Vector2.ZERO
 		_hurt_knockback = Vector2.ZERO
+		_is_dashing = false
+		_hurt_timer = 0.0
+		_heal_timer = 0.0
+		if _dead:
+			return   # анимация смерти доигрывает сама
 		var idle_anim := "idle_" + _facing
 		if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation(idle_anim):
 			animated_sprite.play(idle_anim)
@@ -51,20 +100,39 @@ func _physics_process(delta: float) -> void:
 	if _invuln_timer > 0.0:
 		_invuln_timer -= delta
 
+	_dash_cd = maxf(0.0, _dash_cd - delta)
+	_hurt_timer = maxf(0.0, _hurt_timer - delta)
+	_heal_timer = maxf(0.0, _heal_timer - delta)
 	_hurt_knockback = _hurt_knockback.move_toward(Vector2.ZERO, 600.0 * delta)
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if input_dir != Vector2.ZERO:
+	var can_act := not _is_attacking and not _is_dashing and _hurt_timer <= 0.0
+	if input_dir != Vector2.ZERO and not _is_dashing:
 		last_dir = input_dir.normalized()
 		_facing = _get_facing_name(last_dir)
+		_heal_timer = 0.0   # движение прерывает анимацию лечения
 
-	if Input.is_action_just_pressed("attack") and not _is_attacking:
+	if can_act and _dash_cd <= 0.0 and Input.is_action_just_pressed("dash"):
+		_start_dash(input_dir)
+	elif can_act and Input.is_action_just_pressed("attack"):
+		_heal_timer = 0.0
 		_perform_attack()
+	elif can_act and Input.is_action_just_pressed("use_potion"):
+		_try_drink_potion()
 
-	if _is_attacking:
+	_walking = input_dir != Vector2.ZERO and (Input.is_action_pressed("walk") or input_dir.length() < 0.6)
+	if _is_dashing:
+		_dash_timer -= delta
+		velocity = _dash_dir * dash_speed
+		if _dash_timer <= 0.0:
+			_is_dashing = false
+			_dash_cd = dash_cooldown
+	elif _is_attacking or _hurt_timer > 0.0:
 		velocity = _hurt_knockback
 	else:
-		velocity = input_dir * speed + _hurt_knockback
+		var move_speed := speed * (walk_speed_factor if _walking else 1.0)
+		velocity = input_dir.normalized() * move_speed if _walking else input_dir * move_speed
+		velocity += _hurt_knockback
 
 	_update_animation(input_dir)
 	move_and_slide()
@@ -74,6 +142,42 @@ func _get_facing_name(dir: Vector2) -> String:
 		return "right" if dir.x > 0.0 else "left"
 	else:
 		return "down" if dir.y > 0.0 else "up"
+
+## Урон и запас HP берутся из улучшений торговца (GameState).
+func apply_upgrades() -> void:
+	damage = GameState.player_damage()
+	var new_max := GameState.player_max_hp()
+	if hp > 0:
+		hp = mini(hp + maxi(0, new_max - max_hp), new_max)   # купленная броня сразу добавляет HP
+	max_hp = new_max
+	if is_node_ready():
+		health_changed.emit(hp, max_hp)
+
+
+## Q — выпить зелье из снаряжения (лечит GameState.POTION_HEAL).
+func _try_drink_potion() -> void:
+	if hp <= 0 or hp >= max_hp:
+		return
+	if GameState.use_potion():
+		heal(GameState.POTION_HEAL)
+
+
+## Рывок: длится ровно анимацию dash_*, всё это время игрок неуязвим.
+func _start_dash(input_dir: Vector2) -> void:
+	_dash_dir = input_dir.normalized() if input_dir != Vector2.ZERO else last_dir
+	_is_dashing = true
+	_heal_timer = 0.0
+	_hurt_knockback = Vector2.ZERO
+	_dash_timer = _anim_length("dash_" + _facing, 0.35)
+	_invuln_timer = maxf(_invuln_timer, _dash_timer)
+
+
+func _anim_length(anim: String, fallback: float) -> float:
+	var frames := animated_sprite.sprite_frames
+	if frames == null or not frames.has_animation(anim):
+		return fallback
+	return frames.get_frame_count(anim) / maxf(frames.get_animation_speed(anim), 0.01)
+
 
 func _perform_attack() -> void:
 	_is_attacking = true
@@ -161,6 +265,13 @@ func heal(amount: int) -> void:
 		return
 	hp = mini(max_hp, hp + amount)
 	health_changed.emit(hp, max_hp)
+	var standing := Input.get_vector("move_left", "move_right", "move_up", "move_down") == Vector2.ZERO
+	if standing and not _is_attacking and not _is_dashing and _hurt_timer <= 0.0:
+		_heal_timer = _anim_length("heal_" + _facing, 0.0)
+		if _heal_timer > 0.0:
+			animated_sprite.play("heal_" + _facing)   # с первого кадра, даже если уже лечился
+			return
+	# Игрок бежит/занят (или нет анимации) — короткая зелёная вспышка, как раньше.
 	animated_sprite.modulate = Color(0.6, 1.0, 0.6)
 	var tween := create_tween()
 	tween.tween_property(animated_sprite, "modulate", Color.WHITE, 0.3)
@@ -177,13 +288,29 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO) -> void:
 	if from_pos != Vector2.ZERO:
 		_hurt_knockback = (get_feet_position() - from_pos).normalized() * 220.0
 	_shake_camera(6.0, 0.18)
-
-	_flash_hurt()
+	_heal_timer = 0.0
 
 	if hp <= 0:
 		print("Player defeated")
+		_dead = true
 		set_controls_enabled(false)
+		var death := "death_" + _facing
+		if animated_sprite.sprite_frames.has_animation(death):
+			animated_sprite.play(death)
+		else:
+			_flash_hurt()
 		died.emit()
+		return
+
+	# Оглушение с анимацией hurt_* (в ней уже есть белая вспышка). Во время удара
+	# анимацию не перебиваем — тогда только красная вспышка.
+	var hurt := "hurt_" + _facing
+	if not _is_attacking and animated_sprite.sprite_frames.has_animation(hurt):
+		_hurt_timer = _anim_length(hurt, 0.25)
+		animated_sprite.play(hurt)
+		animated_sprite.frame = 0
+	else:
+		_flash_hurt()
 
 func _flash_hurt() -> void:
 	animated_sprite.modulate = Color(1.0, 0.4, 0.4, 1.0)
@@ -197,11 +324,19 @@ func _update_animation(input_dir: Vector2) -> void:
 	if animated_sprite.sprite_frames == null:
 		return
 
+	if _dead:
+		return
 	var prefix := "idle_"
-	if _is_attacking:
+	if _is_dashing:
+		prefix = "dash_"
+	elif _is_attacking:
 		prefix = _attack_prefix
+	elif _hurt_timer > 0.0:
+		prefix = "hurt_"
 	elif input_dir.length() > 0.05:
-		prefix = "run_"
+		prefix = "walk_" if _walking else "run_"
+	elif _heal_timer > 0.0:
+		prefix = "heal_"
 
 	var anim_name := prefix + _facing
 	if animated_sprite.sprite_frames.has_animation(anim_name):

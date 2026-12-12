@@ -24,6 +24,8 @@ enum State { IDLE, CHASE, ATTACK, HURT, DEAD }
 @export var attack_cooldown: float = 1.0
 ## Если false — получение урона не сбивает атаку (тяжёлые враги).
 @export var hurt_interrupts_attack: bool = true
+## Ночные миньоны: сразу знают, где игрок, не теряют цель и не ждут прямой видимости.
+@export var hunt_player: bool = false
 
 @export_group("Animations")
 @export var anim_idle: StringName = &"idle"
@@ -41,7 +43,6 @@ enum State { IDLE, CHASE, ATTACK, HURT, DEAD }
 @export var drop_resource: String = ""
 @export var drop_min: int = 1
 @export var drop_max: int = 2
-@export_range(0.0, 1.0) var heal_drop_chance: float = 0.2
 
 const PICKUP_SCENE := preload("res://pickup.tscn")
 
@@ -57,6 +58,9 @@ var _cooldown: float = 0.0
 var _hit_applied: bool = false
 var _hurt_timer: float = 0.0
 var _flash_tween: Tween
+var _hp_bar: EnemyHPBar
+## Расстояние от центра «ног» до шкалы HP (под коллизией тела).
+var _hp_bar_offset: Vector2 = Vector2(0, 24)
 
 
 func _ready() -> void:
@@ -65,6 +69,26 @@ func _ready() -> void:
 	animated_sprite.animation_finished.connect(_on_animation_finished)
 	_play(anim_idle)
 	GameState.register_enemy(room_id)
+	_setup_hp_bar()
+	if hunt_player:
+		target = get_tree().get_first_node_in_group("player") as Node2D
+
+
+func _setup_hp_bar() -> void:
+	_hp_bar = EnemyHPBar.new()
+	_hp_bar.name = "HPBar"
+	add_child(_hp_bar)
+	# Шкала — сразу под кругом коллизии, с учётом масштаба (у слайма scale = 3 на корне).
+	var circle := body_shape.shape as CircleShape2D
+	var radius: float = circle.radius * absf(body_shape.global_scale.y) if circle else 16.0
+	_hp_bar_offset = Vector2(0, roundf(radius) + 12.0)
+	_hp_bar.set_hp(hp, max_hp)
+	_update_hp_bar_position()
+
+
+func _update_hp_bar_position() -> void:
+	if _hp_bar and _hp_bar.visible:
+		_hp_bar.global_position = (get_feet_position() + _hp_bar_offset).round()
 
 
 # --- Утилиты ------------------------------------------------------------------
@@ -125,6 +149,8 @@ func _physics_process(delta: float) -> void:
 	_cooldown = maxf(0.0, _cooldown - delta)
 	knockback = knockback.move_toward(Vector2.ZERO, 700.0 * delta)
 
+	_update_hp_bar_position()
+
 	match state:
 		State.IDLE, State.CHASE:
 			_process_chase()
@@ -144,7 +170,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process_chase() -> void:
-	if not _target_valid() or not _has_line_of_sight():
+	if not _target_valid() or (not hunt_player and not _has_line_of_sight()):
 		state = State.IDLE
 		velocity = knockback
 		_play(anim_idle)
@@ -196,7 +222,10 @@ func _on_animation_finished() -> void:
 func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO) -> void:
 	if state == State.DEAD:
 		return
-	hp -= amount
+	hp = maxi(0, hp - amount)
+	if _hp_bar:
+		_hp_bar.set_hp(hp, max_hp)
+		_update_hp_bar_position()
 
 	var push_dir := Vector2.RIGHT
 	if from_pos != Vector2.ZERO:
@@ -258,8 +287,6 @@ func _spawn_drops() -> void:
 		var count := randi_range(drop_min, drop_max)
 		for i in count:
 			_spawn_pickup(parent, origin, drop_resource)
-	if randf() < heal_drop_chance:
-		_spawn_pickup(parent, origin, "heal")
 
 
 func _spawn_pickup(parent: Node, origin: Vector2, resource_id: String) -> void:
@@ -278,5 +305,5 @@ func _on_detection_area_body_entered(body: Node2D) -> void:
 
 
 func _on_detection_area_body_exited(body: Node2D) -> void:
-	if body == target:
+	if body == target and not hunt_player:
 		target = null

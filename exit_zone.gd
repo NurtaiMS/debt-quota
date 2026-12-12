@@ -36,6 +36,12 @@ var _is_open: bool = false
 var _time: float = 0.0
 var _flash: float = 0.0
 var _teleport_lock: float = 0.0
+## Ночная печать (level_1): портал закрыт, пока жива волна миньонов и не наступило утро.
+var night_sealed: bool = false:
+	set(v):
+		night_sealed = v
+		if is_node_ready():
+			_refresh_state()
 
 
 func _ready() -> void:
@@ -61,6 +67,8 @@ func lock_for(seconds: float) -> void:
 
 
 func _requirements_met() -> bool:
+	if night_sealed:
+		return false
 	if require_enemies_cleared and not GameState.are_enemies_cleared():
 		return false
 	if require_all_trophies and not GameState.has_all_trophies():
@@ -128,6 +136,8 @@ func _on_arrival() -> void:
 
 
 func _blocked_message() -> String:
+	if night_sealed:
+		return "The night seals the portal! Defeat the golems or survive till dawn."
 	if require_enemies_cleared and not GameState.are_enemies_cleared():
 		return "Portal sealed! Clear the rooms: %d enemies left" % GameState.enemies_alive
 	if require_all_trophies and not GameState.has_all_trophies():

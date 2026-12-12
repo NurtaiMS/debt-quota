@@ -7,6 +7,7 @@ extends Control
 ## PixelLabel рисует строку с обратным масштабом, т.е. 1:1 в экранных пикселях, размером
 ## font_size_px (родная сетка шрифта CraftPixNet Survival Kit — 16 px; кратные 32/48 тоже чёткие).
 ## Цвета и шрифт берутся из темы типа "Label"; modulate/scale работают как обычно.
+## Поддерживает несколько строк через "\n" (используется окном диалога).
 
 @export var text: String = "":
 	set(value):
@@ -26,6 +27,12 @@ extends Control
 @export var horizontal_alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT:
 	set(value):
 		horizontal_alignment = value
+		queue_redraw()
+
+## Прижимать текст к верху (для окна диалога: строки не «прыгают» при печати).
+@export var align_top: bool = false:
+	set(value):
+		align_top = value
 		queue_redraw()
 
 ## Толщина обводки в экранных пикселях (0 — без обводки).
@@ -58,8 +65,12 @@ func _get_minimum_size() -> Vector2:
 	if f == null:
 		return Vector2.ZERO
 	var k := _ui_scale()
-	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px).x + outline_px
-	var h := f.get_height(font_size_px)
+	var lines := text.split("\n")
+	var w := 0.0
+	for line in lines:
+		w = maxf(w, f.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px).x)
+	w += outline_px
+	var h := f.get_height(font_size_px) * lines.size()
 	return Vector2(ceilf(w / k), ceilf(h / k))
 
 
@@ -77,19 +88,24 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(inv, inv))
 
 	var box := size * k
-	var text_w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px).x
-	var x := outline_px * 0.5
-	match horizontal_alignment:
-		HORIZONTAL_ALIGNMENT_CENTER:
-			x = (box.x - text_w) * 0.5
-		HORIZONTAL_ALIGNMENT_RIGHT:
-			x = box.x - text_w - outline_px * 0.5
-	var y := (box.y - f.get_height(font_size_px)) * 0.5 + f.get_ascent(font_size_px)
-	var pos := Vector2(roundf(x), roundf(y))
-
+	var lines := text.split("\n")
+	var line_h := f.get_height(font_size_px)
 	var font_color := get_theme_color(&"font_color", &"Label")
 	var outline_color := get_theme_color(&"font_outline_color", &"Label")
-	if outline_px > 0:
-		draw_string_outline(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px, outline_px, outline_color)
-	draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px, font_color)
+	var y := (box.y - line_h * lines.size()) * 0.5 + f.get_ascent(font_size_px)
+	if lines.size() > 1 or align_top:
+		y = f.get_ascent(font_size_px)   # многострочный текст прижимаем к верху
+	for line in lines:
+		var text_w := f.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px).x
+		var x := outline_px * 0.5
+		match horizontal_alignment:
+			HORIZONTAL_ALIGNMENT_CENTER:
+				x = (box.x - text_w) * 0.5
+			HORIZONTAL_ALIGNMENT_RIGHT:
+				x = box.x - text_w - outline_px * 0.5
+		var pos := Vector2(roundf(x), roundf(y))
+		if outline_px > 0:
+			draw_string_outline(f, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px, outline_px, outline_color)
+		draw_string(f, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_px, font_color)
+		y += line_h
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

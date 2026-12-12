@@ -363,7 +363,6 @@ knockback_resistance = 0.4
 attack_range = 75.0
 attack_reach = 105.0
 drop_resource = "slime_gel"
-heal_drop_chance = 0.15
 
 [node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="." unique_id=416439820]
 sprite_frames = SubResource("SpriteFrames_bhunq")

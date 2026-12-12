@@ -1,6 +1,7 @@
 extends Area2D
 ## Подбираемый ресурс, выпадающий из врагов.
-## resource_id — ключ из GameState.RESOURCE_DEFS или "heal" (зелье, +1 HP).
+## resource_id — ключ из GameState.RESOURCE_DEFS или "heal" (+amount HP; враги его больше не роняют,
+## лечение — только зелья из снаряжения).
 
 @export var resource_id: String = "slime_gel"
 @export var amount: int = 1

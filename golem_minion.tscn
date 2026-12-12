@@ -1,0 +1,270 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://cyrab7y81a7xj" path="res://enemy.gd" id="enemy_gd"]
+[ext_resource type="Texture2D" path="res://Sprites/Golem_minion/STYLED/IDLE.png" id="tex_idle"]
+[ext_resource type="Texture2D" path="res://Sprites/Golem_minion/STYLED/WALK.png" id="tex_run"]
+[ext_resource type="Texture2D" path="res://Sprites/Golem_minion/STYLED/ATTACK.png" id="tex_attack"]
+[ext_resource type="Texture2D" path="res://Sprites/Golem_minion/STYLED/HURT.png" id="tex_hit"]
+[ext_resource type="Texture2D" path="res://Sprites/Golem_minion/STYLED/DEATH.png" id="tex_die"]
+
+[sub_resource type="AtlasTexture" id="at_idle_0"]
+atlas = ExtResource("tex_idle")
+region = Rect2(0, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_idle_1"]
+atlas = ExtResource("tex_idle")
+region = Rect2(105, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_idle_2"]
+atlas = ExtResource("tex_idle")
+region = Rect2(210, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_idle_3"]
+atlas = ExtResource("tex_idle")
+region = Rect2(315, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_idle_4"]
+atlas = ExtResource("tex_idle")
+region = Rect2(420, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_run_0"]
+atlas = ExtResource("tex_run")
+region = Rect2(0, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_run_1"]
+atlas = ExtResource("tex_run")
+region = Rect2(105, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_run_2"]
+atlas = ExtResource("tex_run")
+region = Rect2(210, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_run_3"]
+atlas = ExtResource("tex_run")
+region = Rect2(315, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_run_4"]
+atlas = ExtResource("tex_run")
+region = Rect2(420, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_run_5"]
+atlas = ExtResource("tex_run")
+region = Rect2(525, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_0"]
+atlas = ExtResource("tex_attack")
+region = Rect2(0, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_1"]
+atlas = ExtResource("tex_attack")
+region = Rect2(105, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_2"]
+atlas = ExtResource("tex_attack")
+region = Rect2(210, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_3"]
+atlas = ExtResource("tex_attack")
+region = Rect2(315, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_4"]
+atlas = ExtResource("tex_attack")
+region = Rect2(420, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_5"]
+atlas = ExtResource("tex_attack")
+region = Rect2(525, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_6"]
+atlas = ExtResource("tex_attack")
+region = Rect2(630, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_7"]
+atlas = ExtResource("tex_attack")
+region = Rect2(735, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_attack_8"]
+atlas = ExtResource("tex_attack")
+region = Rect2(840, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_hit_0"]
+atlas = ExtResource("tex_hit")
+region = Rect2(0, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_hit_1"]
+atlas = ExtResource("tex_hit")
+region = Rect2(105, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_hit_2"]
+atlas = ExtResource("tex_hit")
+region = Rect2(210, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_die_0"]
+atlas = ExtResource("tex_die")
+region = Rect2(0, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_die_1"]
+atlas = ExtResource("tex_die")
+region = Rect2(105, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_die_2"]
+atlas = ExtResource("tex_die")
+region = Rect2(210, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_die_3"]
+atlas = ExtResource("tex_die")
+region = Rect2(315, 0, 105, 83)
+
+[sub_resource type="AtlasTexture" id="at_die_4"]
+atlas = ExtResource("tex_die")
+region = Rect2(420, 0, 105, 83)
+
+[sub_resource type="SpriteFrames" id="frames_minion"]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("at_idle_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_idle_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_idle_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_idle_3")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_idle_4")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("at_run_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_run_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_run_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_run_3")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_run_4")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_run_5")
+}],
+"loop": true,
+"name": &"run",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("at_attack_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_3")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_4")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_5")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_6")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_7")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_attack_8")
+}],
+"loop": false,
+"name": &"attack",
+"speed": 12.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("at_hit_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_hit_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_hit_2")
+}],
+"loop": false,
+"name": &"hit",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("at_die_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_die_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_die_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_die_3")
+}, {
+"duration": 1.0,
+"texture": SubResource("at_die_4")
+}],
+"loop": false,
+"name": &"die",
+"speed": 8.0
+}]
+
+[sub_resource type="CircleShape2D" id="shape_body"]
+radius = 9.0
+
+[sub_resource type="CircleShape2D" id="shape_detect"]
+radius = 160.0
+
+[node name="GolemMinion" type="CharacterBody2D" groups=["night_minion"]]
+scale = Vector2(3, 3)
+motion_mode = 1
+script = ExtResource("enemy_gd")
+speed = 95.0
+max_hp = 5
+knockback_resistance = 0.7
+attack_range = 55.0
+attack_reach = 85.0
+attack_hit_frame = 5
+attack_cooldown = 1.4
+hunt_player = true
+drop_resource = ""
+
+[node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="."]
+sprite_frames = SubResource("frames_minion")
+animation = &"idle"
+autoplay = "idle"
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+position = Vector2(0, 23)
+shape = SubResource("shape_body")
+
+[node name="DetectionArea" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="DetectionArea"]
+position = Vector2(0, 23)
+shape = SubResource("shape_detect")
+
+[connection signal="body_entered" from="DetectionArea" to="." method="_on_detection_area_body_entered"]
+[connection signal="body_exited" from="DetectionArea" to="." method="_on_detection_area_body_exited"]

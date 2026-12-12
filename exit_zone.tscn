@@ -1,28 +1,28 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene format=3 uid="uid://ct4b7knmkd5bw"]
 
-[ext_resource type="Script" path="res://exit_zone.gd" id="1_exit"]
+[ext_resource type="Script" uid="uid://b2jajh2t6t3gb" path="res://exit_zone.gd" id="1_exit"]
 [ext_resource type="Texture2D" uid="uid://b4eoonvp2tqf6" path="res://TX Props.png" id="2_props"]
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_portal"]
 atlas = ExtResource("2_props")
 region = Rect2(352, 268, 96, 74)
 
-[sub_resource type="CircleShape2D" id="CircleShape2D_exit"]
-radius = 44.0
-
 [sub_resource type="Gradient" id="Gradient_sparks"]
 colors = PackedColorArray(0.6, 1, 1, 1, 0.3, 0.8, 1, 0)
 
-[node name="ExitZone" type="Area2D"]
+[sub_resource type="CircleShape2D" id="CircleShape2D_exit"]
+radius = 44.0
+
+[node name="ExitZone" type="Area2D" unique_id=459126797]
 monitorable = false
 script = ExtResource("1_exit")
 
-[node name="Base" type="Sprite2D" parent="."]
+[node name="Base" type="Sprite2D" parent="." unique_id=1603011411]
 show_behind_parent = true
 scale = Vector2(2, 2)
 texture = SubResource("AtlasTexture_portal")
 
-[node name="Sparks" type="CPUParticles2D" parent="."]
+[node name="Sparks" type="CPUParticles2D" parent="." unique_id=868412730]
 position = Vector2(0, -6)
 emitting = false
 amount = 24
@@ -38,6 +38,6 @@ scale_amount_min = 2.0
 scale_amount_max = 4.0
 color_ramp = SubResource("Gradient_sparks")
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1256724430]
 position = Vector2(0, -6)
 shape = SubResource("CircleShape2D_exit")
