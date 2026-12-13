@@ -69,6 +69,26 @@ func _ready() -> void:
 	_spawn_trophies()
 	_setup_room_view.call_deferred()
 	GameState.phase_changed.connect(_on_phase_changed)
+	_place_player_on_spawn_portal()
+	if GameState.arrived_by_teleport:
+		GameState.arrived_by_teleport = false
+		var player := $Level1/Player as Node2D
+		TeleportFX.arrive.call_deferred(player)
+
+
+## Герой появляется ногами ровно в центре платформы портала прибытия.
+## Портал игнорирует его, пока тот не сойдёт с платформы (иначе сразу «вышел бы» обратно).
+func _place_player_on_spawn_portal() -> void:
+	var portal := get_node_or_null("Level1/SpawnPortal")
+	var player := get_node_or_null("Level1/Player") as Node2D
+	if portal == null or player == null or not portal.has_method("get_center"):
+		return
+	portal.hold_until_player_leaves()
+	var feet_offset: Vector2 = player.get_feet_position() - player.global_position 		if player.has_method("get_feet_position") else Vector2.ZERO
+	player.global_position = portal.get_center() - feet_offset
+	var cam := player.get_node_or_null("Camera2D") as Camera2D
+	if cam:
+		cam.reset_smoothing()
 
 
 # --- Камера по комнатам + миникарта ------------------------------------------------

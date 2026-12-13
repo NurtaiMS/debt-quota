@@ -41,15 +41,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
-	var frame := NinePatchRect.new()
-	frame.texture = FRAME
-	frame.patch_margin_left = 2
-	frame.patch_margin_top = 2
-	frame.patch_margin_right = 2
-	frame.patch_margin_bottom = 3
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(frame)
+	size = Vector2(PAD + N + 4 + 58 + PAD, N + PAD * 2)
+	# Рамка в общем стиле HUD (HudWidgets / UIKit).
+	HudWidgets.frame(self, Rect2(Vector2.ZERO, size))
 
 	_dial = TextureRect.new()
 	_dial.position = Vector2(PAD, PAD)
@@ -60,6 +54,7 @@ func _ready() -> void:
 
 	_day_label = PixelLabel.new()
 	_day_label.font_size_px = 32
+	_day_label.modulate = UIKit.C_GOLD
 	_day_label.position = Vector2(PAD + N + 4, PAD + 1)
 	add_child(_day_label)
 	_info_label = PixelLabel.new()
@@ -67,7 +62,6 @@ func _ready() -> void:
 	_info_label.position = Vector2(PAD + N + 4, PAD + 22)
 	add_child(_info_label)
 
-	size = Vector2(PAD + N + 4 + 58 + PAD, N + PAD * 2)
 	GameState.day_time_changed.connect(_refresh.unbind(1))
 	GameState.day_changed.connect(_on_day_changed.unbind(1))
 	GameState.phase_changed.connect(_on_phase_changed.unbind(1))

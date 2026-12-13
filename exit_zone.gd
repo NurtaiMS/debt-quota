@@ -36,6 +36,8 @@ var _is_open: bool = false
 var _time: float = 0.0
 var _flash: float = 0.0
 var _teleport_lock: float = 0.0
+## Игрок появился прямо на платформе — не срабатываем, пока он с неё не сойдёт.
+var _hold_until_left: bool = false
 ## Ночная печать (level_1): портал закрыт, пока жива волна миньонов и не наступило утро.
 var night_sealed: bool = false:
 	set(v):
@@ -48,6 +50,7 @@ func _ready() -> void:
 	add_to_group("exit_zone")
 	add_to_group("portal")
 	body_entered.connect(_on_body_entered)
+	body_exited.connect(_on_body_exited)
 	GameState.enemies_changed.connect(_on_requirements_changed.unbind(2))
 	GameState.trophies_changed.connect(_on_requirements_changed.unbind(2))
 	_apply_visual_state()
@@ -64,6 +67,21 @@ func is_open() -> bool:
 ## Временно игнорировать вход (после телепорта сюда).
 func lock_for(seconds: float) -> void:
 	_teleport_lock = seconds
+
+
+## Центр платформы (точка «ног» героя, стоящего ровно на портале).
+func get_center() -> Vector2:
+	return global_position + Vector2(0, -6)
+
+
+## Не реагировать на игрока, пока он не сойдёт с платформы (прибытие прямо на портал).
+func hold_until_player_leaves() -> void:
+	_hold_until_left = true
+
+
+func _on_body_exited(body: Node2D) -> void:
+	if body.is_in_group("player"):
+		_hold_until_left = false
 
 
 func _requirements_met() -> bool:
@@ -102,7 +120,7 @@ func _apply_visual_state() -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if _triggered or not body.is_in_group("player") or _teleport_lock > 0.0:
+	if _triggered or not body.is_in_group("player") or _teleport_lock > 0.0 or _hold_until_left:
 		return
 
 	if not _is_open:
@@ -115,6 +133,8 @@ func _on_body_entered(body: Node2D) -> void:
 			_flash = 1.0
 			if body.has_method("set_controls_enabled"):
 				body.set_controls_enabled(false)
+			# Телепорт домой: GameState сам сменит сцену через RETURN_DELAY_WIN.
+			TeleportFX.depart(body, get_center(), Callable(), true)
 			GameState.complete_level()
 			if next_scene != "":
 				await get_tree().create_timer(next_scene_delay).timeout

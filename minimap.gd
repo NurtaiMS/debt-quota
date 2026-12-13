@@ -37,22 +37,19 @@ func setup(level: Node, view: RoomView) -> void:
 	# Справа сверху (под циферблатом), с тем же отступом 4px, что и панель статов слева.
 	var root_w := (get_parent() as Control).size.x if get_parent() is Control else 640.0
 	# Под циферблатом суток (если он есть), по правому краю.
-	var top := 4.0
-	var clock := get_parent().get_node_or_null("DayClock") as Control
-	if clock:
-		top = clock.position.y + clock.size.y + 3.0
-	position = Vector2(root_w - 4.0 - size.x, top)
-
-	var frame := NinePatchRect.new()
-	frame.texture = FRAME
-	frame.patch_margin_left = 2
-	frame.patch_margin_top = 2
-	frame.patch_margin_right = 2
-	frame.patch_margin_bottom = 3
-	frame.size = size
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top := 6.0
+	for above in ["StatusCard", "DayClock"]:
+		var node := get_parent().get_node_or_null(above) as Control
+		if node:
+			top = node.position.y + node.size.y + 3.0
+			break
+	# Ширина — как у колонки часов/карточки, сетка по центру.
+	var col_w := HudWidgets.StatusCard.W
+	if size.x < col_w:
+		size.x = col_w
+	position = Vector2(root_w - 6.0 - size.x, top)
+	var frame := HudWidgets.frame(self, Rect2(Vector2.ZERO, size), 0.85)
 	frame.show_behind_parent = true
-	add_child(frame)
 
 	view.room_changed.connect(queue_redraw.unbind(1))
 	GameState.enemies_changed.connect(queue_redraw.unbind(2))
@@ -60,7 +57,9 @@ func setup(level: Node, view: RoomView) -> void:
 
 
 func _cell_rect(c: Vector2i) -> Rect2:
-	return Rect2(Vector2.ONE * PAD + Vector2(c) * (CELL + Vector2.ONE * GAP), CELL)
+	var inner := Vector2(_grid_size) * CELL + Vector2(_grid_size - Vector2i.ONE) * GAP
+	var origin := ((size - inner) * 0.5).floor()
+	return Rect2(origin + Vector2(c) * (CELL + Vector2.ONE * GAP), CELL)
 
 
 func _known(id: String) -> bool:

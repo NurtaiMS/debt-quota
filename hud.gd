@@ -1,16 +1,12 @@
 extends CanvasLayer
-## HUD: HP, трофеи, ресурсы, золото, долг, статус зачистки комнат, подсказки, панель конца уровня.
-## hub_mode = true (в hub.tscn): баннер показывает долг/взнос вместо статуса зачистки,
-## строка трофеев — монеты-трофеи в сумке.
-## Вёрстка в "пиксельных" координатах 640x360, масштаб CanvasLayer = 2 (1280x720):
-## иконки 32x32 рисуются как 16x16 HUD-пикселей = ровно 1:1 на экране, без дробного масштаба.
-## Компактная панель: HP / золото+трофеи+зелья / ресурсы / время+враги (в хабе — долг).
-## В лесу большой баннер скрыт: врагов показывает панель, комнаты — миникарта.
-## Шрифт импортирован без сглаживания (antialiasing = None) — текст остаётся чётким.
-
-const STATUS_COLOR_FIGHT := Color(1.0, 0.94, 0.82)
-const STATUS_COLOR_READY := Color(0.55, 1.0, 1.0)
-const DEBT_COLOR_DUE := Color(1.0, 0.55, 0.45)
+## HUD (сетка 640x360, scale 2 — одинаково в хабе и лесу).
+##   Слева сверху  — плашка героя: портрет, полоса HP, золото, зелья [Q]; под ней трекер задания.
+##   Справа сверху — колонка: часы суток -> карточка статуса (хаб: взнос и сколько накоплено;
+##                   лес: враги и комнаты) -> миникарта (её добавляет level_1).
+##   Слева снизу   — лента подобранного лута. Внизу по центру — подсказка-плашка.
+##   Красная виньетка по краям при низком HP (в лесу).
+## Ресурсы поштучно больше не висят на экране — они в инвентаре (I / Tab).
+## hub_mode = true (в hub.tscn): карточка показывает долг, трофеи уровня не считаются.
 
 @export var hub_mode: bool = false
 
@@ -19,45 +15,30 @@ const ROOM_NAMES := {
 	"R5": "Portal Room", "R6": "Side Den", "R7": "Old Roots",
 	"R8": "Deep Thicket", "R9": "Bramble Maze",
 }
-## Игровые часы дня в лесу: доля 0..1 -> 06:00..21:00.
-const DAY_START_HOUR := 6.0
-const DAY_END_HOUR := 21.0
+const MARGIN := 6.0
 
-@onready var hp_bar: TextureProgressBar = %HPBar
-@onready var hp_label: PixelLabel = %HPLabel
-@onready var trophy_label: PixelLabel = %TrophyLabel
-@onready var resource_row: HBoxContainer = %ResourceRow
+@onready var root: Control = $Root
 @onready var hint_label: PixelLabel = %HintLabel
-@onready var end_panel: Control = %LevelCompletePanel
-@onready var end_title: PixelLabel = %TitleLabel
-@onready var end_info: PixelLabel = %InfoLabel
-@onready var summary_row: HBoxContainer = %SummaryRow
-@onready var status_label: PixelLabel = %StatusLabel
-@onready var status_icon: TextureRect = %StatusIcon
-@onready var gold_label: PixelLabel = %GoldLabel
-@onready var debt_label: PixelLabel = %DebtLabel
-@onready var timer_panel: Control = %TimerRow
-@onready var stats_panel: Control = $Root/StatsPanel
-@onready var stats_margin: Control = $Root/StatsPanel/Margin
-@onready var timer_label: PixelLabel = %TimerLabel
 
+var inventory: InventoryUI
 var _player: Node = null
-var _hp_tween: Tween
+var _plate: HudWidgets.HeroPlate
+var _card: HudWidgets.StatusCard
+var _clock: DayClock
+var _feed: HudWidgets.LootFeed
+var _vignette: HudWidgets.Vignette
+var _tracker: QuestTracker
+var _hint_bg: Panel
 var _hint_tween: Tween
-var _resource_labels: Dictionary = {}   # resource_id -> PixelLabel ("potion" — зелья)
+var _counts: Dictionary = {}       # для ленты лута: id -> прошлое количество
 var _rooms_cleared: int = 0
 var _rooms_total: int = 0
-## Забег уже закончился (таймер/смерть/победа) — панель итогов не перезаписывается.
 var _run_over: bool = false
-var _enemy_label: PixelLabel = null      # «череп N» в строке времени (только лес)
 
 
 func _ready() -> void:
-	end_panel.hide()
 	hint_label.hide()
-	_build_resource_row()
-	_setup_compact_layout()
-	_queue_fit()
+	_build()
 
 	GameState.trophies_changed.connect(_on_trophies_changed)
 	GameState.level_completed.connect(_on_level_completed)
@@ -66,98 +47,69 @@ func _ready() -> void:
 	GameState.room_cleared.connect(_on_room_cleared)
 	GameState.resources_changed.connect(_on_resources_changed)
 	GameState.gold_changed.connect(_on_gold_changed)
-	GameState.debt_changed.connect(_on_debt_changed.unbind(3))
+	GameState.debt_changed.connect(_refresh_card.unbind(3))
+	GameState.day_changed.connect(_refresh_card.unbind(1))
 	GameState.trophy_coins_changed.connect(_on_trophy_coins_changed)
-	GameState.potions_changed.connect(func(c: int) -> void: _on_resources_changed("potion", c))
+	GameState.potions_changed.connect(_on_potions_changed)
 	GameState.forest_cleared.connect(_on_forest_cleared)
-	GameState.day_changed.connect(_on_debt_changed.unbind(1))
-	timer_panel.hide()
-	_on_gold_changed(GameState.gold)
-	_on_debt_changed()
+
+	for id in GameState.RESOURCE_DEFS:
+		_counts[id] = GameState.get_resource(id)
+	_counts["potion"] = GameState.potions
+	_counts["trophy_run"] = GameState.trophies_collected
+	_plate.set_gold(GameState.gold)
+	_plate.set_potions(GameState.potions)
 	if hub_mode:
-		_on_trophy_coins_changed(GameState.trophy_coins)
+		_refresh_card()
 	else:
-		_on_trophies_changed(GameState.trophies_collected, GameState.trophies_total)
-		_on_rooms_changed(GameState.get_rooms_cleared(), GameState.get_rooms_total())
+		_rooms_cleared = GameState.get_rooms_cleared()
+		_rooms_total = GameState.get_rooms_total()
 		_on_enemies_changed(GameState.enemies_alive, GameState.enemies_total)
 
-	# Игрок и порталы могут оказаться в дереве позже HUD.
 	_connect_world.call_deferred()
+	_layout.call_deferred()
 	if not hub_mode:
 		_show_hint.call_deferred("Day %d. Leave by a portal before night - at night they get sealed!" % GameState.day, 4.0)
 
 
-func _build_resource_row() -> void:
-	for child in resource_row.get_children():
-		child.queue_free()
-	# Зелья (Q) — снаряжение, а не лут: живут в строке золота/трофеев.
-	_add_counter("potion", GameState.get_resource_icon("potion"), "Health Potion (Q)", GameState.potions,
-		gold_label.get_parent() as HBoxContainer)
-	for id in GameState.RESOURCE_DEFS:
-		var icon := TextureRect.new()
-		icon.texture = GameState.get_resource_icon(id)
-		icon.custom_minimum_size = Vector2(16, 16)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		icon.tooltip_text = GameState.RESOURCE_DEFS[id]["name"]
-		resource_row.add_child(icon)
-		var label := PixelLabel.new()
-		label.text = str(GameState.get_resource(id))
-		label.custom_minimum_size = Vector2(12, 0)
-		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		resource_row.add_child(label)
-		_resource_labels[id] = label
+func _build() -> void:
+	_vignette = HudWidgets.Vignette.new()
+	_vignette.size = root.size
+	root.add_child(_vignette)
+	root.move_child(_vignette, 0)
+
+	_plate = HudWidgets.HeroPlate.new()
+	_plate.position = Vector2(MARGIN, MARGIN)
+	root.add_child(_plate)
+
+	_clock = DayClock.new()
+	root.add_child(_clock)
+	_clock.place_top_right(MARGIN)
+
+	_card = HudWidgets.StatusCard.new()
+	root.add_child(_card)
+	_card.position = Vector2(root.size.x - MARGIN - HudWidgets.StatusCard.W, _clock.position.y + _clock.size.y + 3)
+	# Карточка той же ширины, что часы (выравниваем по правому краю).
+	_clock.position.x = root.size.x - MARGIN - _clock.size.x
+
+	_feed = HudWidgets.LootFeed.new()
+	_feed.position = Vector2(MARGIN, 286)
+	root.add_child(_feed)
+
+	# Плашка под подсказкой.
+	_hint_bg = HudWidgets.frame(root, Rect2(0, 0, 100, 20), 0.9)
+	_hint_bg.hide()
+	root.move_child(_hint_bg, hint_label.get_index())
+
+	_tracker = QuestTracker.new()
+	add_child(_tracker)
+	inventory = InventoryUI.new()
+	add_child(inventory)
 
 
-func _add_counter(id: String, tex: Texture2D, tip: String, value: int, row: HBoxContainer = null) -> void:
-	if row == null:
-		row = resource_row
-	var icon := TextureRect.new()
-	icon.texture = tex
-	icon.custom_minimum_size = Vector2(16, 16)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.tooltip_text = tip
-	row.add_child(icon)
-	var label := PixelLabel.new()
-	label.text = str(value)
-	label.custom_minimum_size = Vector2(12, 0)
-	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(label)
-	_resource_labels[id] = label
-
-
-## Лес: баннер и строка долга скрыты (место экономим), враги — в строке времени.
-## Хаб: строка времени скрыта, баннер показывает срок взноса.
-func _setup_compact_layout() -> void:
-	# Циферблат суток — во всех сценах (хаб и уровни), правый верхний угол.
-	var clock := DayClock.new()
-	$Root.add_child(clock)
-	clock.place_top_right()
-	if hub_mode:
-		timer_panel.hide()
-		return
-	# Строка времени теперь — только «череп N» (время показывает циферблат).
-	for child in timer_panel.get_children():
-		child.hide()
-	timer_panel.show()
-	status_label.get_parent().get_parent().hide()   # ObjectiveBanner
-	debt_label.hide()
-	var skull := TextureRect.new()
-	skull.texture = status_icon.texture
-	skull.custom_minimum_size = Vector2(16, 16)
-	skull.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	skull.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	skull.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	skull.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timer_panel.add_child(skull)
-	_enemy_label = PixelLabel.new()
-	_enemy_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	timer_panel.add_child(_enemy_label)
+func _layout() -> void:
+	if _tracker:
+		_tracker.set_top((_plate.position.y + _plate.size.y) * scale.y)
 
 
 func _connect_world() -> void:
@@ -168,138 +120,72 @@ func _connect_world() -> void:
 		if _player.has_signal("died"):
 			_player.died.connect(_on_player_died)
 		if "hp" in _player and "max_hp" in _player:
-			_set_hp(_player.hp, _player.max_hp, false)
-
+			_plate.set_hp(_player.hp, _player.max_hp, false)
 	for zone in get_tree().get_nodes_in_group("exit_zone"):
 		if zone.has_signal("exit_blocked") and not zone.exit_blocked.is_connected(_on_exit_blocked):
 			zone.exit_blocked.connect(_on_exit_blocked)
+	_layout()
 
 
-# --- HP ----------------------------------------------------------------------
+# --- Герой --------------------------------------------------------------------------
 
 func _on_health_changed(hp: int, max_hp: int) -> void:
-	_set_hp(hp, max_hp, true)
+	_plate.set_hp(hp, max_hp, true)
+	_vignette.active = not hub_mode and hp > 0 and hp <= maxi(2, max_hp / 3)
+	_layout()
 
-
-func _set_hp(hp: int, max_hp: int, animate: bool) -> void:
-	# Одно деление полоски = 1 HP: max_hp игрока равен числу делений (6).
-	hp_bar.max_value = max_hp
-	hp_label.text = "%d/%d" % [hp, max_hp]
-	if _hp_tween:
-		_hp_tween.kill()
-	if animate:
-		var lost := float(hp) < hp_bar.value
-		_hp_tween = create_tween()
-		_hp_tween.tween_property(hp_bar, "value", float(hp), 0.2)
-		hp_bar.modulate = Color(1.0, 0.5, 0.5) if lost else Color(0.6, 1.0, 0.6)
-		_hp_tween.parallel().tween_property(hp_bar, "modulate", Color.WHITE, 0.3)
-	else:
-		hp_bar.value = hp
-
-
-# --- Трофеи, ресурсы ---------------------------------------------------------
-
-func _on_trophies_changed(collected: int, total: int) -> void:
-	if hub_mode:
-		return
-	trophy_label.text = "x%d" % collected
-	_queue_fit()
-
-
-func _on_trophy_coins_changed(count: int) -> void:
-	if hub_mode:
-		trophy_label.text = "x%d" % count
-		_queue_fit()
-
-
-# --- Золото и долг -----------------------------------------------------------
 
 func _on_gold_changed(gold: int) -> void:
-	gold_label.text = "%dg" % gold
-	_queue_fit()
-	gold_label.pivot_offset = gold_label.size * 0.5
-	gold_label.scale = Vector2(1.3, 1.3)
-	create_tween().tween_property(gold_label, "scale", Vector2.ONE, 0.2)
+	_plate.set_gold(gold)
+	_refresh_card()
+	_layout()
 
 
-func _on_debt_changed() -> void:
-	var due := GameState.current_due()
-	var runs_left := GameState.runs_until_deadline()
-	var urgent := GameState.overdue or runs_left <= 1
-	debt_label.text = "Debt %dg" % GameState.debt_total
-	_queue_fit()
-	debt_label.modulate = DEBT_COLOR_DUE if urgent and GameState.debt_total > 0 else Color.WHITE
-	if not hub_mode:
-		return
-	status_icon.hide()
-	if GameState.debt_total <= 0:
-		status_label.text = "Debt paid off!"
-		status_label.modulate = STATUS_COLOR_READY
-	elif runs_left <= 1:
-		status_label.text = "Pay %dg TODAY - due before dawn!" % due
-		status_label.modulate = DEBT_COLOR_DUE
-	else:
-		status_label.text = "Pay %dg within %d days" % [due, runs_left]
-		status_label.modulate = DEBT_COLOR_DUE if urgent else STATUS_COLOR_FIGHT
+func _on_potions_changed(count: int) -> void:
+	var before: int = _counts.get("potion", count)
+	_counts["potion"] = count
+	_plate.set_potions(count)
+	if count > before:
+		_feed.push("potion", count - before, GameState.get_resource_icon("potion"), "Potion", count, UIKit.C_GREEN)
+	_layout()
 
 
-# --- Размер панели статов ----------------------------------------------------
-
-const STATS_MIN_WIDTH := 0.0
-var _fit_queued: bool = false
-
-
-## Рамка панели облегает строки: высота = сумме строк + поля, без пустого низа.
-func _queue_fit() -> void:
-	if _fit_queued:
-		return
-	_fit_queued = true
-	_fit_stats_panel.call_deferred()
-
-
-func _fit_stats_panel() -> void:
-	_fit_queued = false
-	for node in stats_margin.find_children("*", "Control", true, false):
-		if node is PixelLabel:
-			node.update_minimum_size()
-	var need := stats_margin.get_combined_minimum_size()
-	stats_panel.size = Vector2(maxf(STATS_MIN_WIDTH, need.x), need.y)
-
-
-## Публичная подсказка (используется хабом).
-func show_hint(text: String, duration: float = 1.5) -> void:
-	_show_hint(text, duration)
-
+# --- Лут ------------------------------------------------------------------------------
 
 func _on_resources_changed(resource_id: String, count: int) -> void:
-	var label: PixelLabel = _resource_labels.get(resource_id)
-	if label == null:
+	var before: int = _counts.get(resource_id, count)
+	_counts[resource_id] = count
+	if count > before and not hub_mode:
+		var rarity: String = InventoryUI.ITEM_INFO.get(resource_id, {}).get("rarity", "common")
+		_feed.push(resource_id, count - before, GameState.get_resource_icon(resource_id),
+			GameState.get_item_name(resource_id), count, UIKit.RARITY[rarity]["color"])
+
+
+func _on_trophies_changed(collected: int, _total: int) -> void:
+	if hub_mode:
 		return
-	label.text = str(count)
-	_queue_fit()
-	label.pivot_offset = label.size * 0.5
-	var tween := create_tween()
-	label.scale = Vector2(1.4, 1.4)
-	tween.tween_property(label, "scale", Vector2.ONE, 0.2)
+	var before: int = _counts.get("trophy_run", collected)
+	_counts["trophy_run"] = collected
+	if collected > before:
+		_feed.push("trophy", collected - before, GameState.get_item_icon("trophy"), "Dragon Egg",
+			GameState.trophy_coins + collected, UIKit.C_BLUE)
 
 
-# --- Зачистка ----------------------------------------------------------------
+func _on_trophy_coins_changed(_count: int) -> void:
+	pass   # яйца видны в инвентаре
+
+
+# --- Карточка статуса -----------------------------------------------------------------
+
+func _refresh_card() -> void:
+	if hub_mode:
+		_card.show_debt()
+
 
 func _on_enemies_changed(alive: int, _total: int) -> void:
 	if hub_mode:
 		return
-	if _enemy_label:
-		_enemy_label.text = str(alive)
-		_enemy_label.modulate = STATUS_COLOR_FIGHT if alive > 0 else STATUS_COLOR_READY
-		_queue_fit()
-	if alive > 0:
-		status_label.text = "Enemies left: %d  Rooms %d/%d" % [alive, _rooms_cleared, _rooms_total]
-		status_label.modulate = STATUS_COLOR_FIGHT
-		status_icon.show()
-	else:
-		status_label.text = "Forest cleared!"
-		status_label.modulate = STATUS_COLOR_READY
-		status_icon.hide()
+	_card.show_forest(alive, _rooms_cleared, _rooms_total)
 
 
 func _on_rooms_changed(cleared: int, total: int) -> void:
@@ -311,9 +197,8 @@ func _on_rooms_changed(cleared: int, total: int) -> void:
 func _on_room_cleared(room_id: String) -> void:
 	if hub_mode:
 		return
-	if GameState.are_enemies_cleared():
-		pass   # подсказку показывает _on_forest_cleared (с премией)
-	else:
+	_card.pulse()
+	if not GameState.are_enemies_cleared():
 		var room_name: String = ROOM_NAMES.get(room_id, room_id)
 		_show_hint("%s cleared!  (%d/%d)" % [room_name, GameState.get_rooms_cleared(), GameState.get_rooms_total()])
 
@@ -321,6 +206,7 @@ func _on_room_cleared(room_id: String) -> void:
 func _on_forest_cleared(bonus: int) -> void:
 	if hub_mode:
 		return
+	_card.pulse()
 	_show_hint("Forest cleared! Contract bonus +%dg" % bonus, 3.0)
 
 
@@ -328,60 +214,59 @@ func _on_exit_blocked(message: String) -> void:
 	_show_hint(message)
 
 
-# --- Конец уровня ------------------------------------------------------------
+# --- Конец уровня ------------------------------------------------------------------------
 
 func _on_level_completed() -> void:
 	if _run_over:
 		return
 	_run_over = true
-	_show_end_panel("BACK HOME")
-	_show_hint("Returning to the village with all the loot...", 2.0)
+	_vignette.active = false
+	# Итог показываем, когда телепорт уже погасил экран (~2.4с).
+	const FX_TIME := 2.3
+	await get_tree().create_timer(FX_TIME).timeout
+	RunEndScreen.victory(self, GameState.RETURN_DELAY_WIN - FX_TIME, GameState.last_run_items)
 
 
 func _on_player_died() -> void:
 	if GameState.is_level_completed or hub_mode or _run_over:
 		return
 	_run_over = true
-	_show_end_panel("DEFEATED")
-	end_info.text = "Run loot is lost!"
-	_show_hint("Dragged back to the village...", 2.5)
+	_vignette.active = false
+	hint_label.hide()
+	_hint_bg.hide()
+	# Отложенно: GameState к этому моменту уже посчитает потерянный лут.
+	_show_defeat.call_deferred()
 
 
-# --- Время суток --------------------------------------------------------------
+func _show_defeat() -> void:
+	RunEndScreen.defeat(self, _player as Node2D, GameState.RETURN_DELAY_DEATH, GameState.last_run_items)
 
-func _show_end_panel(title: String) -> void:
-	end_title.text = title
-	end_info.text = "Trophies: %d / %d" % [GameState.trophies_collected, GameState.trophies_total]
-	for child in summary_row.get_children():
-		child.queue_free()
-	for id in GameState.RESOURCE_DEFS:
-		var icon := TextureRect.new()
-		icon.texture = GameState.get_resource_icon(id)
-		icon.custom_minimum_size = Vector2(16, 16)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		summary_row.add_child(icon)
-		var label := PixelLabel.new()
-		label.text = "x%d" % GameState.get_resource(id)
-		summary_row.add_child(label)
 
-	end_panel.pivot_offset = end_panel.size * 0.5
-	end_panel.scale = Vector2(0.6, 0.6)
-	end_panel.modulate.a = 0.0
-	end_panel.show()
-	var tween := create_tween().set_parallel()
-	tween.tween_property(end_panel, "scale", Vector2.ONE, 0.25) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(end_panel, "modulate:a", 1.0, 0.2)
+# --- Подсказки ---------------------------------------------------------------------------
+
+## Публичная подсказка (используется хабом и лесом).
+func show_hint(text: String, duration: float = 1.5) -> void:
+	_show_hint(text, duration)
 
 
 func _show_hint(text: String, duration: float = 1.5) -> void:
 	hint_label.text = text
-	hint_label.modulate.a = 1.0
-	hint_label.show()
+	var w := HudWidgets.text_width(text, 32) + 24.0
+	_hint_bg.size = Vector2(w, 22)
+	(_hint_bg.get_child(0) as Control).size = _hint_bg.size - Vector2(4, 4)
+	(_hint_bg.get_child(1) as Control).size.x = w - 6
+	_hint_bg.position = Vector2((root.size.x - w) * 0.5, hint_label.position.y - 3)
+	for n: CanvasItem in [hint_label, _hint_bg]:
+		n.modulate.a = 1.0
+		n.show()
+	_hint_bg.pivot_offset = _hint_bg.size * 0.5
+	_hint_bg.scale = Vector2(1.06, 1.06)
 	if _hint_tween:
 		_hint_tween.kill()
 	_hint_tween = create_tween()
+	_hint_tween.tween_property(_hint_bg, "scale", Vector2.ONE, 0.12)
 	_hint_tween.tween_interval(duration)
 	_hint_tween.tween_property(hint_label, "modulate:a", 0.0, 0.5)
+	_hint_tween.parallel().tween_property(_hint_bg, "modulate:a", 0.0, 0.5)
 	_hint_tween.tween_callback(hint_label.hide)
+	_hint_tween.tween_callback(_hint_bg.hide)

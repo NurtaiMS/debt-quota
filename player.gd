@@ -96,6 +96,32 @@ func set_controls_enabled(enabled: bool) -> void:
 func is_controls_enabled() -> bool:
 	return _controls_enabled
 
+
+# --- Катсцены (управление выключено, движение без физики) ---------------------------
+
+## Пройти к точке с анимацией ходьбы/бега. Возвращает твин: await player.cutscene_move(...).finished
+func cutscene_move(target: Vector2, speed: float = 150.0, run: bool = false) -> Tween:
+	var d := target - global_position
+	var tw := create_tween()
+	if d.length() < 1.0:
+		tw.tween_interval(0.01)
+		return tw
+	cutscene_face(d, ("run_" if run else "walk_"))
+	tw.tween_property(self, "global_position", target, d.length() / speed)
+	tw.tween_callback(cutscene_face.bind(d, "idle_"))
+	return tw
+
+
+## Повернуться в сторону dir и проиграть анимацию prefix + сторона (idle_, walk_, run_, dash_...).
+func cutscene_face(dir: Vector2, prefix: String = "idle_") -> void:
+	if dir.length() > 0.01:
+		last_dir = dir.normalized()
+		_facing = _get_facing_name(last_dir)
+	animated_sprite.flip_h = false
+	var anim := prefix + _facing
+	if animated_sprite.sprite_frames and animated_sprite.sprite_frames.has_animation(anim):
+		animated_sprite.play(anim)
+
 func _physics_process(delta: float) -> void:
 	if _invuln_timer > 0.0:
 		_invuln_timer -= delta
@@ -294,11 +320,7 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO) -> void:
 		print("Player defeated")
 		_dead = true
 		set_controls_enabled(false)
-		var death := "death_" + _facing
-		if animated_sprite.sprite_frames.has_animation(death):
-			animated_sprite.play(death)
-		else:
-			_flash_hurt()
+		_play_death()
 		died.emit()
 		return
 
@@ -311,6 +333,40 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO) -> void:
 		animated_sprite.frame = 0
 	else:
 		_flash_hurt()
+
+## Смерть: короткое замедление времени, белая->красная вспышка, анимация death_*,
+## камера плавно наезжает на героя. Экран поражения (RunEndScreen) оставляет героя в
+## «пятне света», так что анимацию видно целиком.
+func _play_death() -> void:
+	var death := "death_" + _facing
+	if animated_sprite.sprite_frames.has_animation(death):
+		animated_sprite.play(death)
+		animated_sprite.frame = 0
+	animated_sprite.modulate = Color(3.0, 3.0, 3.0)
+	var flash := create_tween()
+	flash.tween_property(animated_sprite, "modulate", Color(1.0, 0.45, 0.45), 0.12)
+	flash.tween_property(animated_sprite, "modulate", Color(0.85, 0.75, 0.8), 0.9)
+	_shake_camera(9.0, 0.25)
+
+	# Hit-stop: мир замирает на мгновение (таймер — в реальном времени).
+	Engine.time_scale = 0.3
+	get_tree().create_timer(0.35, true, false, true).timeout.connect(func() -> void:
+		Engine.time_scale = 1.0)
+
+	var cam := get_node_or_null("Camera2D") as Camera2D
+	if cam:
+		var focus := get_feet_position() + Vector2(0, -24)
+		var t := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		if cam.top_level:   # камера по комнатам (RoomView) — подвозим её к герою
+			t.tween_property(cam, "global_position", focus, 1.6)
+		t.tween_property(cam, "zoom", cam.zoom * 1.3, 1.8)
+
+
+## На случай смены сцены во время замедления.
+func _exit_tree() -> void:
+	if _dead:
+		Engine.time_scale = 1.0
+
 
 func _flash_hurt() -> void:
 	animated_sprite.modulate = Color(1.0, 0.4, 0.4, 1.0)

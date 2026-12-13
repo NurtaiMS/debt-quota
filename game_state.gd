@@ -25,6 +25,10 @@ signal potions_changed(count: int)
 signal upgrades_changed
 ## Весь лес зачищен — выплачена премия.
 signal forest_cleared(bonus: int)
+## Доска объявлений / активное задание изменились (взяли, отказались, сдали, новый день).
+signal quest_changed
+## Порядок предметов в сетке инвентаря изменился (перетаскивание, сортировка).
+signal inventory_layout_changed
 
 const HUB_SCENE := "res://hub.tscn"
 const FOREST_SCENE := "res://level_1.tscn"
@@ -81,8 +85,8 @@ const UPGRADES := {
 const BASE_DAMAGE := 1
 const BASE_MAX_HP := 6
 ## Задержка перед возвратом в хаб (чтобы показать панель "LEVEL COMPLETE!" / "DEFEATED").
-const RETURN_DELAY_WIN := 2.0
-const RETURN_DELAY_DEATH := 2.5
+const RETURN_DELAY_WIN := 4.6   # анимация телепорта (~2.4с) + экран итогов вылазки
+const RETURN_DELAY_DEATH := 4.8 # анимация смерти + экран поражения
 
 ## Цены скупщика (золото за 1 шт.). "trophy" — монеты-трофеи из вылазки.
 ## Баланс: ~24 врага за день (слайм/гриб 1-2 шт. по 3g, куст 1-2 дерева по 5g) + 3 трофея по 12g
@@ -116,6 +120,50 @@ const RESOURCE_DEFS := {
 }
 const HEAL_ICON := "res://Assets/Pixel Art Icon Pack - RPG/Potion/Red Potion.png"
 
+# --- Доска объявлений (задания) ------------------------------------------------------
+## Каждое утро на доске висят BOARD_SIZE заданий из пула. Взять можно одно в день.
+## Взятое задание открывает портал; цель проверяется при возвращении через портал леса.
+## type: collect (принести item), trophies (яйца), rooms (зачистить комнаты),
+##       kills (победить врагов), clear (зачистить весь лес).
+## amount/reward растут с каждым внесённым взносом: + per_lvl / + 5g.
+const BOARD_SIZE := 3
+const ICON_DIR := "res://Assets/Pixel Art Icon Pack - RPG/"
+const QUEST_POOL := [
+	{"id": "gel", "title": "Jelly for the Alchemist", "type": "collect", "item": "slime_gel",
+		"amount": 5, "per_lvl": 2, "gold": 18, "potions": 0, "stars": 1, "client": "Alchemist Wren",
+		"desc": "My cauldron is hungry! Bring fresh slime gel from the forest.",
+		"icon": "Monster Part/Slime Gel.png"},
+	{"id": "shrooms", "title": "Mushroom Harvest", "type": "collect", "item": "mushroom",
+		"amount": 5, "per_lvl": 2, "gold": 18, "potions": 0, "stars": 1, "client": "Cook Bram",
+		"desc": "Stew night at the tavern. The angry mushrooms taste best.",
+		"icon": "Food/Mushroom.png"},
+	{"id": "lumber", "title": "Timber for the Bridge", "type": "collect", "item": "wood",
+		"amount": 4, "per_lvl": 1, "gold": 26, "potions": 0, "stars": 2, "client": "Builder Ostin",
+		"desc": "The bridge rails are rotten. Chop the bush monsters for logs.",
+		"icon": "Material/Wood Log.png"},
+	{"id": "eggs", "title": "Dragon Egg Hunt", "type": "trophies", "amount": 2, "per_lvl": 0,
+		"gold": 28, "potions": 1, "stars": 2, "client": "Collector Ivy",
+		"desc": "Rare eggs hide deep in the forest. I pay in gold and potions.",
+		"icon": "Monster Part/Monster Egg.png"},
+	{"id": "scout", "title": "Scout the Thicket", "type": "rooms", "amount": 4, "per_lvl": 1,
+		"gold": 22, "potions": 0, "stars": 2, "client": "Captain Rook",
+		"desc": "Clear the forest rooms so our patrols can pass.",
+		"icon": "Misc/Map.png"},
+	{"id": "slayer", "title": "Monster Slayer", "type": "kills", "amount": 12, "per_lvl": 3,
+		"gold": 24, "potions": 1, "stars": 2, "client": "Captain Rook",
+		"desc": "Too many beasts near the village. Thin their numbers.",
+		"icon": "Weapon & Tool/Iron Sword.png"},
+	{"id": "purge", "title": "Purge the Forest", "type": "clear", "amount": 1, "per_lvl": 0,
+		"gold": 45, "potions": 1, "stars": 3, "client": "Village Elder",
+		"desc": "Leave not a single monster alive. A hero's reward awaits.",
+		"icon": "Monster Part/Skull.png"},
+]
+enum QuestState { NONE, ACCEPTED, IN_RUN }
+
+## Предметы инвентаря (сетка): лут + зелья. Снаряжение (клинок/броня) — в слотах героя.
+const INVENTORY_SLOTS := 24
+const INVENTORY_ITEMS := ["potion", "slime_gel", "mushroom", "wood", "trophy"]
+
 var trophies_collected: int = 0
 var trophies_total: int = 0
 var enemies_alive: int = 0
@@ -148,6 +196,24 @@ var upgrade_levels: Dictionary = {"blade": 0, "armor": 0}
 var installments_paid: int = 0          # "шаг" кампании: после взноса открывается следующий контракт
 ## true — хаб должен поставить игрока у портала (вернулись из level_1).
 var spawn_at_portal: bool = false
+## true — сцена должна проиграть анимацию прибытия телепортом.
+var arrived_by_teleport: bool = false
+## true — в хабе ещё не показана вступительная катсцена (лодка, торговец объясняет про долг).
+var intro_pending: bool = true
+
+# --- Задания ---
+var board_quests: Array = []            # задания на доске сегодня (Dictionary, поле taken)
+var board_day: int = 0                  # для какого дня сгенерирована доска
+var active_quest: Dictionary = {}
+var quest_state: QuestState = QuestState.NONE
+var _active_board_index: int = -1
+var _contract_day_before_accept: int = 0
+## Итог последнего задания (хаб показывает по возвращении): title, done, gold, potions.
+var last_quest_result: Dictionary = {}
+## Взятое задание сгорело, потому что игрок не дошёл до портала до конца дня.
+var quest_expired: bool = false
+## Слоты сетки инвентаря: item_id или "" (перетаскивание меняет порядок).
+var inventory_order: Array = []
 
 var _in_run: bool = false
 var _run_snapshot: Dictionary = {}      # инвентарь на старте вылазки (откат при смерти)
@@ -177,16 +243,48 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if not clock_paused and not is_game_over:
-		time_of_day += delta / CYCLE_LENGTH
-		if time_of_day >= 1.0:
-			time_of_day -= 1.0
-			_start_new_day()
-		var p := phase_at(time_of_day)
-		if p != phase:
-			phase = p
-			phase_changed.emit(phase)
-		day_time_changed.emit(time_of_day)
+		advance_clock(delta / CYCLE_LENGTH)
 	_apply_light()
+
+
+## Сдвинуть часы вперёд на долю суток (обычный ход времени и медитация).
+## Переход через 06:00 запускает новый день со всеми последствиями (просрочки и т.п.).
+func advance_clock(fraction: float) -> void:
+	if is_game_over or fraction <= 0.0:
+		return
+	time_of_day += fraction
+	while time_of_day >= 1.0 and not is_game_over:
+		time_of_day -= 1.0
+		_start_new_day()
+	var p := phase_at(time_of_day)
+	if p != phase:
+		phase = p
+		phase_changed.emit(phase)
+	day_time_changed.emit(time_of_day)
+	_apply_light()
+
+
+## Доля суток, на которой часы показывают hour (обратная к clock_hours).
+func time_for_hour(hour: float) -> float:
+	var h := fposmod(hour, 24.0)
+	if h < PHASE_HOURS[0]:
+		h += 24.0
+	for i in PHASE_STARTS.size():
+		if h < PHASE_HOURS[i + 1]:
+			var t1: float = PHASE_STARTS[i + 1] if i + 1 < PHASE_STARTS.size() else 1.0
+			return lerpf(PHASE_STARTS[i], t1, (h - PHASE_HOURS[i]) / (PHASE_HOURS[i + 1] - PHASE_HOURS[i]))
+	return 0.0
+
+
+## Сколько долей суток пройдёт до ближайшего наступления hour (всегда > 0, максимум сутки).
+func fraction_until_hour(hour: float) -> float:
+	var d := fposmod(time_for_hour(hour) - time_of_day, 1.0)
+	return d if d > 0.002 else d + 1.0
+
+
+## Медитация доступна, когда игра идёт (в хабе; окна и диалог проверяет сам хаб).
+func can_meditate() -> bool:
+	return not is_game_over
 
 
 func phase_at(t: float) -> Phase:
@@ -245,7 +343,14 @@ func _apply_light() -> void:
 ## прошёл — просрочка: штраф + 2 дня отсрочки; вторая просрочка — Game Over.
 func _start_new_day() -> void:
 	day += 1
+	if quest_state == QuestState.ACCEPTED:
+		# Задание взяли, но в портал так и не вошли — контракт сгорел.
+		quest_expired = true
+		active_quest = {}
+		quest_state = QuestState.NONE
+		_active_board_index = -1
 	day_changed.emit(day)
+	quest_changed.emit()
 	if debt_total > 0 and day > deadline_day:
 		strikes += 1
 		if strikes >= MAX_STRIKES:
@@ -257,22 +362,6 @@ func _start_new_day() -> void:
 		installment_due += LATE_FEE
 		deadline_day = day + LATE_EXTENSION - 1
 		debt_changed.emit(debt_total, current_due(), overdue)
-
-
-## Доска: «Отдохнуть до утра» — перемотка к 06:00 следующего дня.
-func can_sleep() -> bool:
-	return not is_game_over and (phase != Phase.MORNING or last_contract_day == day)
-
-
-func sleep_until_morning() -> void:
-	if not can_sleep():
-		return
-	time_of_day = START_TIME
-	_start_new_day()
-	phase = Phase.MORNING
-	phase_changed.emit(phase)
-	day_time_changed.emit(time_of_day)
-	_apply_light()
 
 
 ## Полный сброс состояния уровня.
@@ -407,19 +496,22 @@ func current_due() -> int:
 	return mini(installment_due, debt_total)
 
 
-## Контракт выдают только утром и один раз в день.
+## Задание выдают только утром и одно в день.
 func can_start_run() -> bool:
-	return not is_game_over and debt_total > 0 and phase == Phase.MORNING and last_contract_day != day
+	return not is_game_over and debt_total > 0 and phase == Phase.MORNING and last_contract_day != day \
+		and quest_state == QuestState.NONE
 
 
-## Почему контракт сейчас недоступен ("" — доступен).
+## Почему задание сейчас недоступно ("" — доступно).
 func contract_block_reason() -> String:
 	if is_game_over or debt_total <= 0:
 		return "No contracts left."
+	if quest_state == QuestState.ACCEPTED:
+		return "Quest taken! Walk into the portal to enter the forest."
 	if last_contract_day == day:
-		return "You already took today's contract. Rest until morning."
+		return "You already took today's quest. Meditate [N] until morning."
 	if phase != Phase.MORNING:
-		return "Contracts are given only in the morning (06:00-09:00)."
+		return "Quests are posted only in the morning (06:00-09:00)."
 	return ""
 
 
@@ -428,22 +520,213 @@ func runs_until_deadline() -> int:
 	return deadline_day - day + 1
 
 
-## Кнопка "Accept & Enter Forest" (только утром).
-func start_run() -> bool:
-	if not can_start_run():
+# --- Доска объявлений --------------------------------------------------------------
+
+## Задания на сегодня (генерируются один раз в день, детерминированно от номера дня).
+func get_board_quests() -> Array:
+	if board_day != day:
+		_generate_board()
+	return board_quests
+
+
+func _generate_board() -> void:
+	board_day = day
+	board_quests.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("board_%d_%d" % [day, START_DEBT])
+	var pool := range(QUEST_POOL.size())
+	# Тасуем пул своим генератором (shuffle() использует глобальный).
+	for i in range(pool.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: int = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	var diff := difficulty()
+	for i in mini(BOARD_SIZE, pool.size()):
+		var q: Dictionary = (QUEST_POOL[pool[i]] as Dictionary).duplicate()
+		q["amount"] = int(q["amount"]) + int(q["per_lvl"]) * diff
+		q["gold"] = int(q["gold"]) + 5 * diff
+		q["taken"] = false
+		board_quests.append(q)
+
+
+func quest_icon(q: Dictionary) -> Texture2D:
+	return load(ICON_DIR + String(q.get("icon", "Misc/Scroll.png")))
+
+
+## «Collect 5 Slime Gel», «Clear 4 rooms»...
+func quest_goal_text(q: Dictionary) -> String:
+	var n: int = q.get("amount", 0)
+	match q.get("type", ""):
+		"collect":
+			return "Gather %s x%d" % [get_item_name(q["item"]), n]
+		"trophies":
+			return "Find %d Dragon Egg%s" % [n, "" if n == 1 else "s"]
+		"rooms":
+			return "Clear %d forest rooms" % n
+		"kills":
+			return "Defeat %d monsters" % n
+		"clear":
+			return "Clear the whole forest"
+	return ""
+
+
+func quest_reward_text(q: Dictionary) -> String:
+	var s := "%dg" % int(q.get("gold", 0))
+	if int(q.get("potions", 0)) > 0:
+		s += " + %d potion" % int(q["potions"])
+	return s
+
+
+func has_active_quest() -> bool:
+	return quest_state != QuestState.NONE
+
+
+## Взять задание с доски (только утром, одно в день). Портал после этого «оживает».
+func accept_quest(index: int) -> bool:
+	var quests := get_board_quests()
+	if not can_start_run() or index < 0 or index >= quests.size() or quests[index]["taken"]:
 		return false
+	_contract_day_before_accept = last_contract_day
 	last_contract_day = day
+	quests[index]["taken"] = true
+	_active_board_index = index
+	active_quest = (quests[index] as Dictionary).duplicate()
+	quest_state = QuestState.ACCEPTED
+	quest_expired = false
+	quest_changed.emit()
+	return true
+
+
+## Отказаться от взятого задания (пока не вошли в портал) — можно взять другое.
+func abandon_quest() -> bool:
+	if quest_state != QuestState.ACCEPTED:
+		return false
+	if _active_board_index >= 0 and _active_board_index < board_quests.size():
+		board_quests[_active_board_index]["taken"] = false
+	last_contract_day = _contract_day_before_accept
+	active_quest = {}
+	quest_state = QuestState.NONE
+	_active_board_index = -1
+	quest_changed.emit()
+	return true
+
+
+## Прогресс активного задания в текущей вылазке (вне вылазки — 0).
+func quest_progress() -> int:
+	if quest_state != QuestState.IN_RUN or active_quest.is_empty():
+		return 0
+	match active_quest.get("type", ""):
+		"collect":
+			var id: String = active_quest["item"]
+			return maxi(0, get_resource(id) - int(_run_snapshot.get(id, 0)))
+		"trophies":
+			return trophies_collected
+		"rooms":
+			return get_rooms_cleared()
+		"kills":
+			return maxi(0, enemies_total - enemies_alive)
+		"clear":
+			return 1 if enemies_total > 0 and enemies_alive == 0 else 0
+	return 0
+
+
+func is_quest_done() -> bool:
+	return not active_quest.is_empty() and quest_progress() >= int(active_quest.get("amount", 1))
+
+
+## Портал хаба: вход в лес по взятому заданию (вызывается после анимации телепорта).
+func start_run() -> bool:
+	if quest_state != QuestState.ACCEPTED or is_game_over:
+		return false
+	quest_state = QuestState.IN_RUN
 	_in_run = true
 	_run_snapshot = resources.duplicate()
 	_run_snapshot["trophy"] = trophy_coins
+	arrived_by_teleport = true
+	quest_changed.emit()
 	get_tree().change_scene_to_file(FOREST_SCENE)
 	return true
+
+
+## Итог задания при выходе из леса: награда только при возвращении через портал.
+func _resolve_quest(returned_alive: bool) -> void:
+	if quest_state != QuestState.IN_RUN or active_quest.is_empty():
+		return
+	var done := returned_alive and is_quest_done()
+	last_quest_result = {
+		"title": active_quest["title"], "done": done,
+		"gold": int(active_quest["gold"]) if done else 0,
+		"potions": int(active_quest.get("potions", 0)) if done else 0,
+	}
+	if done:
+		add_gold(int(active_quest["gold"]))
+		var p := int(active_quest.get("potions", 0))
+		if p > 0:
+			potions = mini(POTION_MAX, potions + p)
+			potions_changed.emit(potions)
+	active_quest = {}
+	quest_state = QuestState.NONE
+	_active_board_index = -1
+	quest_changed.emit()
+
+
+# --- Сетка инвентаря ---------------------------------------------------------------
+
+func get_inventory_count(item_id: String) -> int:
+	return potions if item_id == "potion" else get_item_count(item_id)
+
+
+## Слоты сетки: каждый имеющийся предмет занимает слот; закончившиеся — освобождаются.
+func get_inventory_layout() -> Array:
+	if inventory_order.size() != INVENTORY_SLOTS:
+		inventory_order.resize(INVENTORY_SLOTS)
+		for i in INVENTORY_SLOTS:
+			if inventory_order[i] == null:
+				inventory_order[i] = ""
+	for i in INVENTORY_SLOTS:
+		var id: String = inventory_order[i]
+		if id != "" and get_inventory_count(id) <= 0:
+			inventory_order[i] = ""
+	for id: String in INVENTORY_ITEMS:
+		if get_inventory_count(id) > 0 and not inventory_order.has(id):
+			var free := inventory_order.find("")
+			if free >= 0:
+				inventory_order[free] = id
+	return inventory_order
+
+
+func swap_inventory_slots(a: int, b: int) -> void:
+	get_inventory_layout()
+	if a == b or a < 0 or b < 0 or a >= INVENTORY_SLOTS or b >= INVENTORY_SLOTS:
+		return
+	var tmp: String = inventory_order[a]
+	inventory_order[a] = inventory_order[b]
+	inventory_order[b] = tmp
+	inventory_layout_changed.emit()
+
+
+## Сортировка: зелья первыми, затем лут по цене за штуку (дороже — раньше).
+func sort_inventory() -> void:
+	var items: Array = []
+	for id: String in get_inventory_layout():
+		if id != "":
+			items.append(id)
+	items.sort_custom(func(x: String, y: String) -> bool:
+		if (x == "potion") != (y == "potion"):
+			return x == "potion"
+		return get_sell_price(x) * get_inventory_count(x) > get_sell_price(y) * get_inventory_count(y))
+	for i in INVENTORY_SLOTS:
+		inventory_order[i] = items[i] if i < items.size() else ""
+	inventory_layout_changed.emit()
 
 
 enum RunEnd { PORTAL, DEATH }
 ## Итог последней вылазки — хаб показывает его по возвращении.
 var last_run_end: RunEnd = RunEnd.PORTAL
 var last_run_lost: int = 0              # сколько предметов потеряно
+## Поштучно: при смерти — что потеряно, при выходе через портал — что принесено (id -> кол-во).
+var last_run_items: Dictionary = {}
 
 
 func _finish_run(outcome: RunEnd) -> void:
@@ -452,6 +735,14 @@ func _finish_run(outcome: RunEnd) -> void:
 	_returning = true
 	last_run_end = outcome
 	last_run_lost = 0
+	last_run_items = {}
+	for id in RESOURCE_DEFS:
+		var gain := maxi(0, get_resource(id) - int(_run_snapshot.get(id, 0)))
+		if gain > 0:
+			last_run_items[id] = gain
+	if trophies_collected > 0:
+		last_run_items["trophy"] = trophies_collected
+	_resolve_quest(outcome == RunEnd.PORTAL)
 	match outcome:
 		RunEnd.PORTAL:
 			trophy_coins += trophies_collected
@@ -653,6 +944,16 @@ func new_game() -> void:
 	trophy_coins = 0
 	potions = START_POTIONS
 	upgrade_levels = {"blade": 0, "armor": 0}
+	board_day = 0
+	board_quests.clear()
+	active_quest = {}
+	quest_state = QuestState.NONE
+	_active_board_index = -1
+	last_quest_result = {}
+	quest_expired = false
+	arrived_by_teleport = false
+	intro_pending = true
+	inventory_order.clear()
 	_in_run = false
 	_run_snapshot.clear()
 	for id in RESOURCE_DEFS:

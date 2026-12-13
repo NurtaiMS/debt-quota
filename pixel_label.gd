@@ -43,6 +43,9 @@ extends Control
 		queue_redraw()
 
 
+const VISUAL_HALF_HEIGHT_EM := 0.25
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -62,7 +65,8 @@ func _font() -> Font:
 
 func _get_minimum_size() -> Vector2:
 	var f := _font()
-	if f == null:
+	# Вне дерева масштаб неизвестен — не раздуваем размер (пересчёт на ENTER_TREE).
+	if f == null or not is_inside_tree():
 		return Vector2.ZERO
 	var k := _ui_scale()
 	var lines := text.split("\n")
@@ -92,7 +96,10 @@ func _draw() -> void:
 	var line_h := f.get_height(font_size_px)
 	var font_color := get_theme_color(&"font_color", &"Label")
 	var outline_color := get_theme_color(&"font_outline_color", &"Label")
-	var y := (box.y - line_h * lines.size()) * 0.5 + f.get_ascent(font_size_px)
+	# Центрируем по видимым буквам, а не по строке целиком (в строке есть место под хвосты
+	# g/y/p, из-за которого текст визуально «садится» вниз). Базовая линия = центр + полвысоты
+	# между заглавными (0.61 em) и строчными (0.38 em) буквами шрифта.
+	var y := box.y * 0.5 + font_size_px * VISUAL_HALF_HEIGHT_EM
 	if lines.size() > 1 or align_top:
 		y = f.get_ascent(font_size_px)   # многострочный текст прижимаем к верху
 	for line in lines:

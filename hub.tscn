@@ -11,11 +11,11 @@
 [ext_resource type="PackedScene" uid="uid://bv3cvtkv8jgn4" path="res://hud.tscn" id="hud"]
 [ext_resource type="Script" uid="uid://d2nxck78mvb5m" path="res://interactable.gd" id="interact_gd"]
 [ext_resource type="Texture2D" uid="uid://bkslf6la6ngku" path="res://Sprites/Merchant and shop/Characters/NPC Merchant-idle-styled.png" id="merchant_idle"]
+[ext_resource type="Script" uid="uid://csp0k3y3qjig" path="res://notice_board.gd" id="notice_board_gd"]
 [ext_resource type="Script" uid="uid://cu108kwnx30ce" path="res://pixel_button.gd" id="pixbtn"]
 [ext_resource type="Script" uid="uid://bi5kaw8xuqqlm" path="res://pixel_label.gd" id="pixlabel"]
 [ext_resource type="PackedScene" uid="uid://3djibecy6ffn" path="res://player.tscn" id="player"]
 [ext_resource type="Texture2D" uid="uid://b4eoonvp2tqf6" path="res://TX Props.png" id="props"]
-[ext_resource type="Texture2D" uid="uid://cm1k5s6uxxtyj" path="res://Assets/Pixel Art Icon Pack - RPG/Misc/Scroll.png" id="scroll_icon"]
 [ext_resource type="Script" uid="uid://bh7xnpynw5nho" path="res://shadows.gd" id="shadows_gd"]
 [ext_resource type="Texture2D" uid="uid://0euinrfha25g" path="res://Assets/EPIC RPG World Pack - [FREE Demo]Ancient Ruins - Copia/Tilesets/Tileset-Animated Terrains-8 frames- transparency.png" id="water_tex"]
 [ext_resource type="Script" uid="uid://q6oh2k1sibff" path="res://weather.gd" id="weather_gd"]
@@ -462,7 +462,7 @@ atlas = ExtResource("props")
 region = Rect2(425, 292, 22, 24)
 
 [sub_resource type="RectangleShape2D" id="Rect_1"]
-size = Vector2(36, 14)
+size = Vector2(84, 14)
 
 [sub_resource type="CircleShape2D" id="Shape_BoardArea"]
 radius = 95.0
@@ -1144,14 +1144,13 @@ position = Vector2(0, 194)
 y_sort_enabled = true
 position = Vector2(1410, 880)
 script = ExtResource("interact_gd")
-prompt_text = "Press E — Contract Board"
+prompt_text = "Press E — Notice Board"
 action_id = "contract"
 highlight_node = NodePath("BoardSprite")
 
-[node name="BoardSprite" type="Sprite2D" parent="World/ContractBoard" unique_id=1037727329]
-position = Vector2(0, -40)
-scale = Vector2(1.5, 1.5)
-texture = ExtResource("scroll_icon")
+[node name="BoardSprite" type="Node2D" parent="World/ContractBoard" unique_id=1037727329]
+editor_description = "Доска объявлений (notice_board.gd): рисуется кодом, листки = задания дня из GameState."
+script = ExtResource("notice_board_gd")
 
 [node name="BoardBody" type="StaticBody2D" parent="World/ContractBoard" unique_id=611453495]
 
@@ -1594,8 +1593,6 @@ editor_description = "Солнце, тени облаков, дождь. F8 — 
 script = ExtResource("weather_gd")
 
 [node name="HUD" parent="." unique_id=864084040 instance=ExtResource("hud")]
-scale = Vector2(3, 3)
-transform = Transform2D(3, 0, 0, 3, 0, 0)
 hub_mode = true
 
 [node name="BeepPlayer" type="AudioStreamPlayer" parent="." unique_id=73665157]
@@ -1647,151 +1644,6 @@ mouse_filter = 2
 script = ExtResource("pixlabel")
 text = "Press E"
 horizontal_alignment = 1
-
-[node name="ContractWindow" type="NinePatchRect" parent="HubUI/Root" unique_id=655739980]
-unique_name_in_owner = true
-visible = false
-layout_mode = 0
-offset_left = 48.0
-offset_top = 14.0
-offset_right = 378.0
-offset_bottom = 226.0
-texture = ExtResource("frame")
-patch_margin_left = 2
-patch_margin_top = 2
-patch_margin_right = 2
-patch_margin_bottom = 3
-
-[node name="Banner" type="TextureRect" parent="HubUI/Root/ContractWindow" unique_id=1842157184]
-layout_mode = 0
-offset_left = 4.0
-offset_top = 4.0
-offset_right = 326.0
-offset_bottom = 30.0
-mouse_filter = 2
-texture = ExtResource("banner")
-expand_mode = 1
-
-[node name="ContractTitle" type="Control" parent="HubUI/Root/ContractWindow" unique_id=870324966]
-unique_name_in_owner = true
-texture_filter = 1
-anchors_preset = 0
-offset_left = 4.0
-offset_top = 4.0
-offset_right = 326.0
-offset_bottom = 30.0
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "CONTRACT BOARD"
-font_size_px = 48
-horizontal_alignment = 1
-
-[node name="ContractBody" type="VBoxContainer" parent="HubUI/Root/ContractWindow" unique_id=1032068333]
-unique_name_in_owner = true
-layout_mode = 0
-offset_left = 12.0
-offset_top = 36.0
-offset_right = 318.0
-offset_bottom = 182.0
-mouse_filter = 2
-theme_override_constants/separation = 2
-
-[node name="ContractName" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=1709743123]
-unique_name_in_owner = true
-modulate = Color(0.55, 1, 1, 1)
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Contract #1: Clear the Forest"
-
-[node name="ContractDesc1" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=372430308]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Slay the monsters in every forest room,"
-
-[node name="ContractDesc2" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=1412005883]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "bring back trophies and resources:"
-
-[node name="ContractDesc3" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=1748490788]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Slime Gel, Mushrooms, Wood Logs."
-
-[node name="ContractDesc4" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=2020278557]
-unique_name_in_owner = true
-modulate = Color(1, 0.75, 0.6, 1)
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Die - and the loot of the run is lost."
-
-[node name="ContractDebtLabel" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=70387872]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Debt left: 300g"
-
-[node name="ContractDueLabel" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=1868562609]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Installment: 100g"
-
-[node name="ContractGoldLabel" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=554190320]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-text = "Your gold: 0g"
-
-[node name="ContractStatusLabel" type="Control" parent="HubUI/Root/ContractWindow/ContractBody" unique_id=1526646294]
-unique_name_in_owner = true
-texture_filter = 1
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("pixlabel")
-
-[node name="ContractButtons" type="HBoxContainer" parent="HubUI/Root/ContractWindow" unique_id=2067390174]
-unique_name_in_owner = true
-layout_mode = 0
-offset_left = 8.0
-offset_top = 186.0
-offset_right = 322.0
-offset_bottom = 206.0
-theme_override_constants/separation = 8
-alignment = 1
-
-[node name="AcceptButton" type="Button" parent="HubUI/Root/ContractWindow/ContractButtons" unique_id=1517816227]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(196, 20)
-layout_mode = 2
-script = ExtResource("pixbtn")
-label_text = "Accept & Enter Forest"
-
-[node name="ContractCloseButton" type="Button" parent="HubUI/Root/ContractWindow/ContractButtons" unique_id=666585338]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(70, 20)
-layout_mode = 2
-script = ExtResource("pixbtn")
-label_text = "Close"
 
 [node name="ShopWindow" type="NinePatchRect" parent="HubUI/Root" unique_id=588405599]
 unique_name_in_owner = true

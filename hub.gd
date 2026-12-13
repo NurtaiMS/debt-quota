@@ -1,6 +1,7 @@
 extends Node2D
-## Хаб-остров: доска контрактов, торговец (диалог -> лавка -> взнос), портал возвращения из леса.
-## Цикл: остров -> Accept & Enter Forest -> level_1 -> (победа/смерть) -> остров у портала -> продажа -> взнос.
+## Хаб-остров: доска объявлений, торговец (диалог -> лавка -> взнос), портал в лес.
+## Цикл: остров -> доска (взять задание) -> дойти до портала -> телепорт -> level_1 ->
+## (победа/смерть) -> телепорт к порталу острова -> награда за задание -> продажа -> взнос.
 
 const MAP_SIZE := Vector2i(80, 58)      # карта в тайлах 32 px
 const TILE := 32
@@ -40,13 +41,6 @@ const BUY_ORDER := ["potion", "blade", "armor"]
 @onready var prompt_panel: Control = %PromptPanel
 @onready var prompt_label: PixelLabel = %PromptLabel
 @onready var dim: ColorRect = %Dim
-@onready var contract_window: Control = %ContractWindow
-@onready var contract_name: PixelLabel = %ContractName
-@onready var contract_debt_label: PixelLabel = %ContractDebtLabel
-@onready var contract_due_label: PixelLabel = %ContractDueLabel
-@onready var contract_gold_label: PixelLabel = %ContractGoldLabel
-@onready var contract_status_label: PixelLabel = %ContractStatusLabel
-@onready var accept_button: PixelButton = %AcceptButton
 @onready var shop_window: Control = %ShopWindow
 @onready var shop_items: VBoxContainer = %ShopItems
 @onready var shop_value_label: PixelLabel = %ShopValueLabel
@@ -67,6 +61,16 @@ var _buy_rows: Dictionary = {}        # potion/blade/armor -> {row, count, price
 var _shop_mode: String = "sell"       # "sell" | "buy"
 var _shop_from_dialogue: bool = false
 var _victory_pending: bool = false
+var quest_ui: QuestBoardUI
+var contract_window: Control             # окно доски объявлений (quest_ui.panel)
+var _departing: bool = false
+var meditation: Meditation
+var harbor: Harbor
+var intro: IntroCutscene
+var _portal_hint_cd: float = 0.0
+var _beacon: PortalBeacon
+## Точка «ног» в центре платформы портала (относительно ForestPortal).
+const PORTAL_CENTER := Vector2(0, 2)
 
 
 func _ready() -> void:
@@ -76,8 +80,26 @@ func _ready() -> void:
 		zone.player_entered.connect(_on_zone_entered)
 		zone.player_exited.connect(_on_zone_exited)
 
-	%AcceptButton.pressed.connect(_on_accept_pressed)
-	%ContractCloseButton.pressed.connect(close_window)
+	quest_ui = QuestBoardUI.new()
+	add_child(quest_ui)
+	contract_window = quest_ui.panel
+	quest_ui.accept_requested.connect(_on_quest_accept)
+	quest_ui.abandon_requested.connect(_on_quest_abandon)
+	quest_ui.meditate_requested.connect(func() -> void:
+		close_window()
+		_open_meditation())
+	harbor = Harbor.new()
+	harbor.name = "Harbor"
+	add_child(harbor)
+	move_child(harbor, $World.get_index())   # пристань и лодка — под персонажами
+	harbor.make_pier_walkable($WaterLayer)
+	meditation = Meditation.new()
+	add_child(meditation)
+	meditation.setup(player)
+	meditation.cancelled.connect(_resume_play)
+	meditation.finished.connect(_on_meditation_finished)
+	quest_ui.close_requested.connect(close_window)
+	_setup_portal()
 	%SellAllButton.pressed.connect(_on_sell_all_pressed)
 	%ModeButton.pressed.connect(func() -> void: _set_shop_mode("buy" if _shop_mode == "sell" else "sell"))
 	%PayButton.pressed.connect(_on_pay_pressed)
@@ -96,6 +118,7 @@ func _ready() -> void:
 	GameState.phase_changed.connect(_refresh_windows.unbind(1))
 	GameState.day_changed.connect(_refresh_windows.unbind(1))
 	GameState.upgrades_changed.connect(_refresh_windows)
+	GameState.quest_changed.connect(_update_portal_state)
 
 	prompt_panel.hide()
 	dim.hide()
@@ -107,16 +130,22 @@ func _ready() -> void:
 	_on_arrival.call_deferred()
 
 
-## Возвращение из level_1 — у портала, иначе — на поляне в центре.
+## Возвращение из level_1 — в центр платформы портала, иначе — на поляне в центре.
 func _place_player() -> void:
 	if GameState.spawn_at_portal:
 		GameState.spawn_at_portal = false
-		player.global_position = $World/ForestPortal/ArrivalPoint.global_position
+		# Ноги героя (его коллизия) — ровно в центре платформы, где бьёт столб света.
+		var feet_offset: Vector2 = player.get_feet_position() - player.global_position
+		player.global_position = portal.global_position + PORTAL_CENTER - feet_offset
+		# Герой появляется внутри зоны портала — не пугаем его подсказкой «портал спит».
+		_portal_hint_cd = 4.0
 		# Пол платформы лежит отдельно (слой земли), подсвечиваем его вместе с камнями.
 		var tween := create_tween().set_parallel()
 		for node: CanvasItem in [portal, $PortalFloor]:
 			node.modulate = Color(2.0, 2.0, 2.0)
 			tween.tween_property(node, "modulate", Color.WHITE, 0.8)
+		GameState.arrived_by_teleport = false
+		TeleportFX.arrive.call_deferred(player)
 	else:
 		player.global_position = $SpawnPoint.global_position
 	var cam := player.get_node_or_null("Camera2D") as Camera2D
@@ -125,22 +154,48 @@ func _place_player() -> void:
 
 
 func _on_arrival() -> void:
+	if GameState.intro_pending and GameState.day == 1 and GameState.last_contract_day == 0 			and not GameState.is_game_over:
+		_play_intro()
+		return
+	GameState.intro_pending = false
 	if GameState.is_game_over:
 		_on_game_over("")
 	elif GameState.debt_total <= 0:
 		_on_debt_cleared()
 	elif GameState.last_contract_day == 0:
-		hud.show_hint("Morning! Take a contract at the board before 09:00. Q drinks a potion.", 4.0)
+		hud.show_hint("Morning! Take a quest at the notice board before 09:00. [I] - inventory.", 4.5)
 	else:
 		var head := "Welcome back!"
 		if GameState.last_run_end == GameState.RunEnd.DEATH:
 			head = "You were dragged back - %d items lost." % GameState.last_run_lost
-		hud.show_hint("%s %s" % [head, _deadline_text()], 4.0)
+		var r := GameState.last_quest_result
+		if not r.is_empty():
+			if r["done"]:
+				head = "Quest complete: %s! +%dg%s." % [r["title"], r["gold"],
+					" +%d potion" % r["potions"] if r["potions"] > 0 else ""]
+			else:
+				head += " Quest failed: %s." % r["title"]
+			GameState.last_quest_result = {}
+		hud.show_hint("%s %s" % [head, _deadline_text()], 5.0)
+
+
+## Вступление: лодка, пристань, торговец рассказывает про долг (только в начале новой игры).
+func _play_intro() -> void:
+	intro = IntroCutscene.new()
+	add_child(intro)
+	intro.setup(self, player, harbor)
+	intro.finished.connect(func() -> void:
+		intro.queue_free()
+		intro = null
+		_resume_play()
+		hud.show_hint("Take a quest at the board before 09:00. [I] - bag, [N] - meditate.", 5.0))
+	intro.play()
 
 
 ## Часы стоят, пока открыто окно, диалог или итоговая панель (время не «съедается» меню).
-func _process(_delta: float) -> void:
-	GameState.clock_paused = _open_window != null or dialogue.is_open() or end_panel.visible
+func _process(delta: float) -> void:
+	GameState.clock_paused = _open_window != null or dialogue.is_open() or end_panel.visible or _departing 		or meditation.is_active() or (intro != null and intro.blocking)
+	_portal_hint_cd = maxf(0.0, _portal_hint_cd - delta)
 
 
 func _exit_tree() -> void:
@@ -259,6 +314,8 @@ func _find_custom(file_name: String) -> String:
 
 func _on_zone_entered(zone: Interactable) -> void:
 	_focused = zone
+	if intro != null and intro.blocking:
+		return
 	if _open_window == null and not dialogue.is_open() and not end_panel.visible:
 		prompt_label.text = zone.prompt_text
 		prompt_panel.show()
@@ -273,6 +330,14 @@ func _on_zone_exited(zone: Interactable) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if end_panel.visible:
 		return
+	if intro != null and intro.blocking:
+		intro.handle_input(event)
+		get_viewport().set_input_as_handled()
+		return
+	if meditation.is_active():
+		if meditation.handle_input(event):
+			get_viewport().set_input_as_handled()
+		return
 	if dialogue.is_open():
 		if dialogue.handle_input(event):
 			get_viewport().set_input_as_handled()
@@ -280,7 +345,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _open_window and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact")):
 		close_window()
 		get_viewport().set_input_as_handled()
-	elif _open_window == null and _focused and event.is_action_pressed("interact"):
+	elif _open_window == null and not _departing and event.is_action_pressed(&"meditate"):
+		_open_meditation()
+		get_viewport().set_input_as_handled()
+	elif _open_window == null and _focused and event.is_action_pressed("interact") and not _departing:
 		match _focused.action_id:
 			"contract":
 				_open(contract_window)
@@ -317,7 +385,7 @@ func close_window() -> void:
 
 
 func _resume_play() -> void:
-	if GameState.is_game_over or end_panel.visible:
+	if GameState.is_game_over or end_panel.visible or _departing:
 		return
 	player.set_controls_enabled(true)
 	if _focused:
@@ -343,7 +411,7 @@ func _start_merchant_dialogue() -> void:
 	if GameState.is_night():
 		lines.append({"text": "Ночь на дворе... В лес сейчас не суйся — там бродят големы."})
 	elif GameState.phase == GameState.Phase.EVENING:
-		lines.append({"text": "Вечереет. Контракты дают только утром — отдохни у доски."})
+		lines.append({"text": "Вечереет. Контракты дают только утром — помедитируй (N) до рассвета."})
 	lines.append({"text": "Привет, путник! Продать добычу или прикупить зелий?", "choices": MERCHANT_CHOICES})
 	_merchant_talk(true)
 	_say(lines)
@@ -386,66 +454,99 @@ func _on_dialogue_closed() -> void:
 	_resume_play()
 
 
-# --- Доска контрактов ----------------------------------------------------------
+# --- Доска объявлений ---------------------------------------------------------
 
 func _refresh_contract() -> void:
-	var step := mini(GameState.installments_paid + 1, GameState.get_installments_total())
-	contract_name.text = "Day %d %s - Contract #%d of %d" % [GameState.day, GameState.phase_name(), step, GameState.get_installments_total()]
-	contract_debt_label.text = "Debt left: %dg   Potions: %d/%d" % [GameState.debt_total, GameState.potions, GameState.POTION_MAX]
-	contract_due_label.text = "Installment: %dg  (by day %d)" % [GameState.current_due(), GameState.deadline_day]
-	contract_gold_label.text = "Your gold: %dg   Loot value: %dg" % [GameState.gold, GameState.get_loot_value()]
-	# Утром — «Accept», в остальное время — «Rest until morning» (перемотка к 06:00).
-	var can_run := GameState.can_start_run()
-	accept_button.label_text = "Accept & Enter Forest" if can_run else "Rest until morning"
-	accept_button.disabled = not (can_run or GameState.can_sleep())
-	var left := GameState.runs_until_deadline()
-	var blocked := GameState.contract_block_reason()
-	if GameState.debt_total <= 0:
-		contract_status_label.text = "Your debt is paid. You are free!"
-		contract_status_label.modulate = COLOR_OK
-	elif blocked != "":
-		contract_status_label.text = blocked
-		contract_status_label.modulate = COLOR_WARN
-	elif left <= 1:
-		contract_status_label.text = "Last day to pay %dg - or get a strike!" % GameState.current_due()
-		contract_status_label.modulate = COLOR_WARN
-	elif GameState.potions == 0:
-		contract_status_label.text = "No potions! The merchant sells them."
-		contract_status_label.modulate = COLOR_WARN
-	else:
-		contract_status_label.text = "Leave before night or fight the golems. Clear: +%dg." % GameState.CLEAR_BONUS
-		contract_status_label.modulate = COLOR_INFO
+	quest_ui.refresh()
 
 
-func _on_accept_pressed() -> void:
-	if GameState.can_start_run():
-		if GameState.start_run():
-			accept_button.disabled = true
+func _on_quest_accept(index: int) -> void:
+	if not GameState.accept_quest(index):
 		return
-	if GameState.can_sleep():
-		_rest_until_morning()
+	quest_ui.refresh()
+	# Даём увидеть штамп, затем закрываем доску и ведём к порталу.
+	await get_tree().create_timer(0.75).timeout
+	if _open_window == contract_window:
+		close_window()
+	hud.show_hint("Quest taken: %s! The portal awakens - walk into it." % GameState.active_quest.get("title", ""), 4.0)
 
 
-## Отдых: затемнение -> новое утро (новый день; просрочки обрабатывает GameState).
-func _rest_until_morning() -> void:
-	close_window()
+func _on_quest_abandon() -> void:
+	if GameState.abandon_quest():
+		hud.show_hint("Quest abandoned. The portal falls asleep.", 2.5)
+		quest_ui.refresh()
+
+
+# --- Портал в лес ----------------------------------------------------------------
+
+## Зона входа на платформе портала + маяк (свечение пола и стрелка над порталом).
+func _setup_portal() -> void:
+	portal.add_to_group("hub_portal")
+	var area := Area2D.new()
+	area.name = "PortalTrigger"
+	area.monitorable = false
+	area.position = PORTAL_CENTER
+	var shape := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = 34.0
+	shape.shape = circle
+	area.add_child(shape)
+	portal.add_child(area)
+	area.body_entered.connect(_on_portal_entered)
+	_beacon = PortalBeacon.new()
+	$PortalFloor.add_child(_beacon)
+	_beacon.position = PORTAL_CENTER / $PortalFloor.scale
+	_beacon.scale = Vector2.ONE / $PortalFloor.scale
+	_update_portal_state()
+
+
+func _update_portal_state() -> void:
+	var armed := GameState.quest_state == GameState.QuestState.ACCEPTED
+	if _beacon:
+		_beacon.armed = armed
+	var sparks := portal.get_node_or_null("Sparks") as CPUParticles2D
+	if sparks:
+		sparks.color = Color(1.0, 0.9, 0.5, 0.95) if armed else Color(0.6, 1, 1, 0.8)
+		sparks.speed_scale = 1.8 if armed else 1.0
+
+
+func _on_portal_entered(body: Node2D) -> void:
+	if body != player or _departing or GameState.is_game_over:
+		return
+	if GameState.quest_state != GameState.QuestState.ACCEPTED:
+		if _portal_hint_cd <= 0.0:
+			_portal_hint_cd = 3.0
+			var msg := "The portal is dormant. Take a quest at the notice board first."
+			if not GameState.can_start_run():
+				msg = "The portal is dormant. " + GameState.contract_block_reason()
+			hud.show_hint(msg, 3.0)
+		return
+	_departing = true
+	prompt_panel.hide()
+	hud.show_hint("To the forest!", 1.5)
+	TeleportFX.depart(player, portal.global_position + PORTAL_CENTER, func() -> void:
+		if not GameState.start_run():
+			_departing = false
+			get_tree().reload_current_scene())
+
+
+## Медитация [N]: циферблат на 24 часа, время мира проматывается до выбранного часа.
+func _open_meditation() -> void:
+	if meditation.is_active() or not GameState.can_meditate() or dialogue.is_open() or _departing:
+		return
+	prompt_panel.hide()
 	player.set_controls_enabled(false)
-	var fade := ColorRect.new()
-	fade.color = Color(0, 0, 0, 0)
-	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.get_parent().add_child(fade)
-	var tw := create_tween()
-	tw.tween_property(fade, "color:a", 1.0, 0.5)
-	tw.tween_callback(GameState.sleep_until_morning)
-	tw.tween_interval(0.4)
-	tw.tween_property(fade, "color:a", 0.0, 0.6)
-	tw.tween_callback(fade.queue_free)
-	await tw.finished
+	meditation.open()
+
+
+func _on_meditation_finished(hours: float, new_day: bool) -> void:
 	if GameState.is_game_over:
 		return
 	_resume_play()
-	hud.show_hint("Day %d - a new morning! %s" % [GameState.day, _deadline_text()], 3.5)
+	if new_day:
+		hud.show_hint("Day %d, %s - you feel rested. %s" % [GameState.day, GameState.clock_text(), _deadline_text()], 3.5)
+	else:
+		hud.show_hint("You meditated for %d h. It is %s." % [maxi(1, roundi(hours)), GameState.clock_text()], 2.5)
 
 
 # --- Лавка ---------------------------------------------------------------------
@@ -644,3 +745,52 @@ func _show_end(title: String, line_1: String, line_2: String) -> void:
 	end_panel.show()
 	create_tween().tween_property(end_panel, "scale", Vector2.ONE, 0.25) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+# --- Маяк портала ----------------------------------------------------------------
+
+## Свечение платформы портала и прыгающая стрелка над ним, пока задание взято, а в портал
+## ещё не вошли. Рисуется на слое земли (дочерний узел PortalFloor) — игрок всегда поверх.
+class PortalBeacon extends Node2D:
+	var armed: bool = false:
+		set(v):
+			if v and not armed:
+				_wake = 1.0
+			armed = v
+	var _t: float = 0.0
+	var _wake: float = 0.0
+	var _power: float = 0.0
+
+	func _process(delta: float) -> void:
+		_t += delta
+		_wake = maxf(0.0, _wake - delta * 1.2)
+		_power = move_toward(_power, 1.0 if armed else 0.0, delta * 2.0)
+		if _power > 0.0 or _wake > 0.0:
+			queue_redraw()
+		elif visible:
+			queue_redraw()
+
+	func _draw() -> void:
+		if _power <= 0.0 and _wake <= 0.0:
+			return
+		var a := _power
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.5))
+		for i in 4:
+			var r := 60.0 - i * 13.0 + sin(_t * 3.0 + i * 1.3) * 3.0
+			draw_circle(Vector2.ZERO, r, Color(1.0, 0.85, 0.45, (0.08 + i * 0.07) * a))
+		draw_arc(Vector2.ZERO, 54.0, 0.0, TAU, 48, Color(1.0, 0.95, 0.7, 0.7 * a), 2.0)
+		for i in 8:
+			var ang := _t * 1.2 + TAU * i / 8.0
+			var p := Vector2.from_angle(ang) * 46.0
+			draw_rect(Rect2(p - Vector2(2, 3), Vector2(3, 6)), Color(1.0, 0.95, 0.6, 0.85 * a))
+		if _wake > 0.0:
+			draw_circle(Vector2.ZERO, 70.0 + (1.0 - _wake) * 60.0, Color(1, 1, 1, _wake * 0.5))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# Стрелка над порталом.
+		var y := -150.0 + roundf(sin(_t * 4.0) * 6.0)
+		var c := Color(1.0, 0.84, 0.42, a)
+		var ink := Color(0.15, 0.07, 0.1, a)
+		draw_colored_polygon(PackedVector2Array([Vector2(-15, y - 3), Vector2(15, y - 3), Vector2(0, y + 18)]), ink)
+		draw_rect(Rect2(-8, y - 21, 16, 20), ink)
+		draw_colored_polygon(PackedVector2Array([Vector2(-11, y), Vector2(11, y), Vector2(0, y + 13)]), c)
+		draw_rect(Rect2(-5, y - 18, 10, 19), c)

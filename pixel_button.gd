@@ -6,6 +6,9 @@ extends Button
 const TEX_NORMAL := preload("res://Assets/UI/Game UI Pixel Art/2 Bars/Button3.png")
 const TEX_PRESSED := preload("res://Assets/UI/Game UI Pixel Art/2 Bars/Button4.png")
 
+const FACE_TOP := 1.0
+const FACE_BOTTOM := 4.0
+
 @export var label_text: String = "":
 	set(value):
 		label_text = value
@@ -33,9 +36,18 @@ func _ready() -> void:
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_label)
 	_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_label.offset_bottom = -1.0   # нижняя тень кнопки
-	button_down.connect(func(): _label.position.y = 1.0)
-	button_up.connect(func(): _label.position.y = 0.0)
+	# Текст центрируется по «лицевой» части текстуры: сверху 1 px рамки,
+	# снизу 4 px тёмного торца (texture_margin_bottom) — иначе подпись съезжает вниз.
+	_label.offset_top = FACE_TOP
+	_label.offset_bottom = -FACE_BOTTOM
+	button_down.connect(_set_label_shift.bind(1.0))
+	button_up.connect(_set_label_shift.bind(0.0))
+
+
+## Сдвиг подписи вниз при нажатии (кнопка «вдавливается»).
+func _set_label_shift(shift: float) -> void:
+	_label.offset_top = FACE_TOP + shift
+	_label.offset_bottom = -FACE_BOTTOM + shift
 
 
 func _draw() -> void:
