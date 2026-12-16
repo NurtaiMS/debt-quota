@@ -43,6 +43,12 @@ enum State { IDLE, CHASE, ATTACK, HURT, DEAD }
 @export var drop_resource: String = ""
 @export var drop_min: int = 1
 @export var drop_max: int = 2
+## Золото, которое высыпается монетами при смерти (элитные враги, дневные миньоны).
+@export var gold_drop: int = 0
+
+## Элитный враг (make_elite): x3 HP, крупнее, золотое свечение, монеты и больше лута.
+var elite: bool = false
+const ELITE_TINT := Color(1.35, 1.12, 0.55)
 
 const PICKUP_SCENE := preload("res://pickup.tscn")
 
@@ -284,14 +290,56 @@ func _spawn_drops() -> void:
 		return
 	var origin := get_feet_position()
 	if drop_resource != "":
-		var count := randi_range(drop_min, drop_max)
+		var count := randi_range(drop_min, drop_max) * GameState.loot_multiplier()
 		for i in count:
 			_spawn_pickup(parent, origin, drop_resource)
+	# Золото — 3-4 монетами, чтобы красиво разлетелось.
+	if gold_drop > 0:
+		var coins := mini(4, gold_drop)
+		var left := gold_drop
+		for i in coins:
+			var part := left if i == coins - 1 else gold_drop / coins
+			left -= part
+			_spawn_pickup(parent, origin, "gold", part)
 
 
-func _spawn_pickup(parent: Node, origin: Vector2, resource_id: String) -> void:
+## Сделать врага элитным (можно и после _ready): больше HP, монеты, золотое свечение.
+func make_elite(gold: int) -> void:
+	elite = true
+	max_hp *= 3
+	hp = max_hp
+	gold_drop = gold
+	drop_min += 1
+	drop_max += 2
+	knockback_resistance = maxf(knockback_resistance, 0.75)
+	speed *= 1.1
+	if not is_node_ready():
+		await ready
+	scale *= 1.25
+	animated_sprite.self_modulate = ELITE_TINT
+	if _hp_bar:
+		_hp_bar.set_hp(hp, max_hp)
+	var sparks := CPUParticles2D.new()
+	sparks.amount = 10
+	sparks.lifetime = 1.2
+	sparks.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+	sparks.emission_sphere_radius = 10.0
+	sparks.direction = Vector2.UP
+	sparks.spread = 40.0
+	sparks.gravity = Vector2(0, -12)
+	sparks.initial_velocity_min = 4.0
+	sparks.initial_velocity_max = 10.0
+	sparks.scale_amount_min = 0.7
+	sparks.scale_amount_max = 1.0
+	sparks.color = Color(1.0, 0.85, 0.35, 0.9)
+	sparks.position = animated_sprite.position
+	add_child(sparks)
+
+
+func _spawn_pickup(parent: Node, origin: Vector2, resource_id: String, amount: int = 1) -> void:
 	var pickup := PICKUP_SCENE.instantiate()
 	pickup.resource_id = resource_id
+	pickup.amount = amount
 	parent.add_child(pickup)
 	pickup.global_position = origin
 	pickup.pop_to(origin + Vector2(randf_range(-50, 50), randf_range(-30, 30)))

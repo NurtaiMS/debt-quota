@@ -210,6 +210,7 @@ func _perform_attack() -> void:
 	_attack_combo = 1 - _attack_combo
 	_attack_prefix = "attack1_" if _attack_combo == 0 else "attack2_"
 	attack_area.position = attack_origin + last_dir * attack_reach
+	Sfx.play(self, Sfx.swing(), -8.0, randf_range(0.9, 1.15))
 	_update_animation(Vector2.ZERO)
 
 	var anim_len := _current_anim_length()
@@ -253,6 +254,7 @@ func _apply_attack_hits() -> void:
 			body.take_damage(damage, get_feet_position())
 	if not already_hit.is_empty():
 		_shake_camera(4.0, 0.12)
+		Sfx.play(self, Sfx.hit(), -3.0, randf_range(0.9, 1.1))
 
 
 func _current_anim_length() -> float:
@@ -308,7 +310,7 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO) -> void:
 
 	hp = max(0, hp - amount)
 	_invuln_timer = invuln_time
-	print("Player HP: ", hp)
+	Sfx.play(self, Sfx.hurt(), -2.0, randf_range(0.95, 1.05))
 	health_changed.emit(hp, max_hp)
 
 	if from_pos != Vector2.ZERO:

@@ -32,6 +32,8 @@ signal inventory_layout_changed
 
 const HUB_SCENE := "res://hub.tscn"
 const FOREST_SCENE := "res://level_1.tscn"
+## Арена босса (контракт WANTED: Stone Golem).
+const ARENA_SCENE := "res://golem_arena.tscn"
 # --- Баланс (см. отчёт в README/чате) ---------------------------------------------
 const START_DEBT := 360
 const INSTALLMENT := 120
@@ -43,11 +45,11 @@ const LATE_EXTENSION := 2
 const MAX_STRIKES := 2
 const START_GOLD := 0
 ## Премия за полную зачистку леса (один раз за вылазку).
-const CLEAR_BONUS := 25
+const CLEAR_BONUS := 15
 
 # --- Сутки ------------------------------------------------------------------------
 ## Полный цикл суток в секундах реального времени (06:00 -> 06:00 следующего дня).
-const CYCLE_LENGTH := 480.0
+const CYCLE_LENGTH := 360.0
 enum Phase { MORNING, DAY, EVENING, NIGHT }
 ## Начало фаз в долях цикла: утро 72с (06-09), день 192с (09-17), вечер 96с (17-21), ночь 120с (21-06).
 const PHASE_STARTS := [0.0, 0.15, 0.55, 0.75]
@@ -89,14 +91,16 @@ const RETURN_DELAY_WIN := 4.6   # анимация телепорта (~2.4с) +
 const RETURN_DELAY_DEATH := 4.8 # анимация смерти + экран поражения
 
 ## Цены скупщика (золото за 1 шт.). "trophy" — монеты-трофеи из вылазки.
-## Баланс: ~24 врага за день (слайм/гриб 1-2 шт. по 3g, куст 1-2 дерева по 5g) + 3 трофея по 12g
-## + премия 25g за зачистку ≈ 160-190g за идеальный день; реально 70-110g. Взнос 120g раз в 3 дня
-## (40g/день), остальное — на зелья (20g) и улучшения (клинок 60/130, броня 50/110).
+## Баланс: доход дня = заказ (EASY ~28 / MEDIUM ~55 / HARD ~100g) + лут (~30-45g)
+## + сундук (12-20g) + элитные враги (15-25g каждый) + премия 15g за зачистку.
+## Игра короткая: 1-й взнос (120g) к 3-му дню -> на доске WANTED-плакат на голема ->
+## награда 100g закрывает почти весь 2-й взнос, а Каменное сердце торговец берёт вместо 3-го.
+## Каменное сердце не продаётся — это «ключ» к свободе (см. pay_installment).
 const SELL_PRICES := {
-	"slime_gel": 3,
-	"mushroom": 3,
-	"wood": 5,
-	"trophy": 12,
+	"slime_gel": 2,
+	"mushroom": 2,
+	"wood": 3,
+	"trophy": 8,
 }
 const TROPHY_DEF := {
 	"name": "Dragon Egg",
@@ -117,52 +121,91 @@ const RESOURCE_DEFS := {
 		"name": "Wood Log",
 		"icon": "res://Assets/Pixel Art Icon Pack - RPG/Material/Wood Log.png",
 	},
+	"stone_heart": {
+		"name": "Stone Heart",
+		"icon": "res://Sprites/Golem_boss/Sprites/stone_heart_icon.png",
+	},
 }
 const HEAL_ICON := "res://Assets/Pixel Art Icon Pack - RPG/Potion/Red Potion.png"
 
 # --- Доска объявлений (задания) ------------------------------------------------------
-## Каждое утро на доске висят BOARD_SIZE заданий из пула. Взять можно одно в день.
-## Взятое задание открывает портал; цель проверяется при возвращении через портал леса.
+## Каждое утро на доске 3 случайных заказа. Сложность каждого листка выпадает отдельно
+## (бывает EASY+EASY+EASY или HARD+MEDIUM+HARD), веса зависят от этапа долга (TIER_WEIGHTS).
+## Тип заказа на доске не повторяется. Взять можно один в день; цель проверяется при возвращении.
 ## type: collect (принести item), trophies (яйца), rooms (зачистить комнаты),
-##       kills (победить врагов), clear (зачистить весь лес).
-## amount/reward растут с каждым внесённым взносом: + per_lvl / + 5g.
+##       kills (победить врагов), clear (зачистить весь лес), boss (победить Каменного Голема).
+## С последним этапом долга (BOSS_UNLOCK_INSTALLMENTS) один из листков — WANTED-плакат на босса.
+##
+## Баланс (лес на старте ~24 врага: ~13 слизи, ~15 грибов, ~7 дерева, 3 яйца, 8 комнат;
+## +6 врагов за каждый взнос; кустов не больше 5-7 на лес — см. level_1.gd BUSH_*). Лут почти ничего не стоит (~20-30g за день), живём заказами:
+## EASY ~28g, MEDIUM ~55g (+зелье 40%), HARD ~100g + зелье, всё +10% за взнос.
+## Ожидаемый лучший заказ дня на старте ~70g + лут/сундук ~45g ≈ 115g/день при цели 40g/день
+## на долг и ~350g на улучшения. День «одни EASY» (шанс ~12%) — повод подкопить лут.
 const BOARD_SIZE := 3
 const ICON_DIR := "res://Assets/Pixel Art Icon Pack - RPG/"
-const QUEST_POOL := [
-	{"id": "gel", "title": "Jelly for the Alchemist", "type": "collect", "item": "slime_gel",
-		"amount": 5, "per_lvl": 2, "gold": 18, "potions": 0, "stars": 1, "client": "Alchemist Wren",
-		"desc": "My cauldron is hungry! Bring fresh slime gel from the forest.",
-		"icon": "Monster Part/Slime Gel.png"},
-	{"id": "shrooms", "title": "Mushroom Harvest", "type": "collect", "item": "mushroom",
-		"amount": 5, "per_lvl": 2, "gold": 18, "potions": 0, "stars": 1, "client": "Cook Bram",
-		"desc": "Stew night at the tavern. The angry mushrooms taste best.",
-		"icon": "Food/Mushroom.png"},
-	{"id": "lumber", "title": "Timber for the Bridge", "type": "collect", "item": "wood",
-		"amount": 4, "per_lvl": 1, "gold": 26, "potions": 0, "stars": 2, "client": "Builder Ostin",
-		"desc": "The bridge rails are rotten. Chop the bush monsters for logs.",
-		"icon": "Material/Wood Log.png"},
-	{"id": "eggs", "title": "Dragon Egg Hunt", "type": "trophies", "amount": 2, "per_lvl": 0,
-		"gold": 28, "potions": 1, "stars": 2, "client": "Collector Ivy",
-		"desc": "Rare eggs hide deep in the forest. I pay in gold and potions.",
-		"icon": "Monster Part/Monster Egg.png"},
-	{"id": "scout", "title": "Scout the Thicket", "type": "rooms", "amount": 4, "per_lvl": 1,
-		"gold": 22, "potions": 0, "stars": 2, "client": "Captain Rook",
-		"desc": "Clear the forest rooms so our patrols can pass.",
-		"icon": "Misc/Map.png"},
-	{"id": "slayer", "title": "Monster Slayer", "type": "kills", "amount": 12, "per_lvl": 3,
-		"gold": 24, "potions": 1, "stars": 2, "client": "Captain Rook",
-		"desc": "Too many beasts near the village. Thin their numbers.",
-		"icon": "Weapon & Tool/Iron Sword.png"},
-	{"id": "purge", "title": "Purge the Forest", "type": "clear", "amount": 1, "per_lvl": 0,
-		"gold": 45, "potions": 1, "stars": 3, "client": "Village Elder",
-		"desc": "Leave not a single monster alive. A hero's reward awaits.",
-		"icon": "Monster Part/Skull.png"},
+enum Tier { EASY, MEDIUM, HARD, BOSS }
+const TIER_NAMES := ["EASY", "MEDIUM", "HARD", "BOSS"]
+const TIER_COLORS := [Color("5e8f2a"), Color("c26a12"), Color("b02020"), Color("7a1fa0")]
+## Награда по тирам: [мин, макс] золота, зелья (MEDIUM — с шансом 50%).
+const TIER_GOLD := [Vector2i(24, 32), Vector2i(48, 62), Vector2i(88, 110)]
+const TIER_POTIONS := [0, 0, 1]
+const MEDIUM_POTION_CHANCE := 0.4
+## С каждым взносом: +10% к объёму работы (где это возможно) и +10% к награде.
+const TIER_SCALE_PER_LVL := 0.1
+## Веса сложности листка [EASY, MEDIUM, HARD] по числу внесённых взносов (дальше — последний).
+const TIER_WEIGHTS := [[50, 35, 15], [35, 40, 25], [25, 40, 35]]
+## Шаблоны заказов. amount — [мин, макс] по тирам EASY/MEDIUM/HARD (Vector2i.ZERO — не бывает).
+## scales — растёт ли объём со сложностью (комнат и яиц в лесу ограниченное число).
+const QUEST_TEMPLATES := [
+	{"type": "collect", "item": "slime_gel", "icon": "Monster Part/Slime Gel.png", "scales": true,
+		"amount": [Vector2i(3, 4), Vector2i(6, 7), Vector2i(9, 11)],
+		"titles": ["A Jar of Jelly", "Alchemist's Jelly", "Big Gel Order"],
+		"clients": ["Alchemist Wren", "Healer Moss", "Tinker Pell"],
+		"desc": "My cauldron is hungry! Bring fresh slime gel from the forest."},
+	{"type": "collect", "item": "mushroom", "icon": "Food/Mushroom.png", "scales": true,
+		"amount": [Vector2i(3, 4), Vector2i(6, 7), Vector2i(9, 11)],
+		"titles": ["Mushroom Basket", "Mushroom Harvest", "Tavern Feast"],
+		"clients": ["Cook Bram", "Granny Tulla", "Innkeeper Hob"],
+		"desc": "Stew night at the tavern. The angry mushrooms taste best."},
+	{"type": "collect", "item": "wood", "icon": "Material/Wood Log.png", "scales": true,
+		"amount": [Vector2i(2, 2), Vector2i(3, 4), Vector2i(4, 6)],
+		"titles": ["Firewood", "Bridge Timber", "Dock Lumber"],
+		"clients": ["Builder Ostin", "Shipwright Nell", "Carpenter Ugo"],
+		"desc": "The rails are rotten. Chop the bush monsters for logs."},
+	{"type": "trophies", "icon": "Monster Part/Monster Egg.png", "scales": false,
+		"amount": [Vector2i(1, 1), Vector2i(2, 2), Vector2i(3, 3)],
+		"titles": ["Egg Hunt", "Dragon Egg Hunt", "Every Last Egg"],
+		"clients": ["Collector Ivy", "Scholar Fenn"],
+		"desc": "Rare eggs hide deep in the forest. Handle them with care."},
+	{"type": "rooms", "icon": "Misc/Map.png", "scales": false,
+		"amount": [Vector2i(2, 3), Vector2i(4, 5), Vector2i(6, 8)],
+		"titles": ["Clear a Path", "Scout the Thicket", "Secure the Forest"],
+		"clients": ["Captain Rook", "Ranger Sela"],
+		"desc": "Clear the forest rooms so our patrols can pass."},
+	{"type": "kills", "icon": "Weapon & Tool/Iron Sword.png", "scales": true,
+		"amount": [Vector2i(5, 7), Vector2i(10, 12), Vector2i(16, 19)],
+		"titles": ["Pest Control", "Monster Slayer", "Thin the Horde"],
+		"clients": ["Captain Rook", "Farmer Dunn", "Village Elder"],
+		"desc": "Too many beasts near the village. Thin their numbers."},
+	{"type": "clear", "icon": "Monster Part/Skull.png", "scales": false,
+		"amount": [Vector2i.ZERO, Vector2i.ZERO, Vector2i(1, 1)],
+		"titles": ["", "", "Purge the Forest"],
+		"clients": ["Village Elder"],
+		"desc": "Leave not a single monster alive. A hero's reward awaits."},
 ]
+## Босс: открывается после стольких взносов (последний этап долга) и висит, пока не убит.
+const BOSS_UNLOCK_INSTALLMENTS := 1
+const BOSS_QUEST := {
+	"type": "boss", "tier": Tier.BOSS, "stars": 3, "amount": 1, "gold": 100, "potions": 2,
+	"title": "WANTED: Golem", "client": "Village Elder",
+	"desc": "The ancient guardian woke in the ruins. Slay it, and your debt is history!",
+	"icon": "res://Sprites/Golem_boss/Sprites/stone_heart_icon.png",
+}
 enum QuestState { NONE, ACCEPTED, IN_RUN }
 
 ## Предметы инвентаря (сетка): лут + зелья. Снаряжение (клинок/броня) — в слотах героя.
 const INVENTORY_SLOTS := 24
-const INVENTORY_ITEMS := ["potion", "slime_gel", "mushroom", "wood", "trophy"]
+const INVENTORY_ITEMS := ["potion", "stone_heart", "slime_gel", "mushroom", "wood", "trophy"]
 
 var trophies_collected: int = 0
 var trophies_total: int = 0
@@ -200,6 +243,19 @@ var spawn_at_portal: bool = false
 var arrived_by_teleport: bool = false
 ## true — в хабе ещё не показана вступительная катсцена (лодка, торговец объясняет про долг).
 var intro_pending: bool = true
+## Каменный Голем повержен (контракт сдан) — WANTED-плакат больше не появляется.
+var boss_defeated: bool = false
+## Голем убит в текущей вылазке (прогресс контракта boss).
+var boss_slain_in_run: bool = false
+## Хаб уже рассказал игроку о проснувшемся големе.
+var boss_announced: bool = false
+## Финал игры, который хаб должен проиграть при входе: "" — нет, "golem" — после обвала руин
+## (торговец вытащил героя, сердце голема гасит весь долг), "paid" — долг выплачен золотом.
+var ending_pending: String = ""
+## Отладка (debug_ending.tscn): арена сразу начинает с финала боя, без вступления.
+var debug_finale: bool = false
+## Зерно доски объявлений: новое в каждой игре, поэтому заказы каждый раз разные.
+var board_seed: int = 0
 
 # --- Задания ---
 var board_quests: Array = []            # задания на доске сегодня (Dictionary, поле taken)
@@ -223,9 +279,17 @@ var _room_alive: Dictionary = {}        # room_id -> alive enemies
 var _tracked_scene: Node = null
 var _clear_bonus_paid: bool = false
 var _daylight: CanvasModulate
+## Музыка (Audio/music_loop.wav, tools/gen_music.py) играет только в главном меню.
+## В хабе вместо неё — пение птиц (hub.gd), в лесу и на арене — только звуки игры.
+const MUSIC_PATH := "res://Audio/music_loop.wav"
+const MENU_SCENE := "res://main_menu.tscn"
+const MUSIC_DB := -13.0
+var _music: AudioStreamPlayer
+var _music_tween: Tween
 
 
 func _ready() -> void:
+	board_seed = randi()
 	for id in RESOURCE_DEFS:
 		resources[id] = 0
 	get_tree().scene_changed.connect(_sync_scene)
@@ -237,6 +301,45 @@ func _ready() -> void:
 	add_child(_daylight)
 	phase = phase_at(time_of_day)
 	_apply_light()
+	_setup_music()
+
+
+# --- Музыка ---------------------------------------------------------------------
+
+func _setup_music() -> void:
+	if not ResourceLoader.exists(MUSIC_PATH):
+		return
+	var stream := Sfx.load_loop(MUSIC_PATH)
+	if stream == null:
+		return
+	_music = AudioStreamPlayer.new()
+	_music.name = "Music"
+	_music.stream = stream
+	_music.volume_db = -80.0
+	_music.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_music)
+	_update_music.call_deferred()
+
+
+## Музыка — только в главном меню.
+func _update_music() -> void:
+	if _music == null:
+		return
+	var scene := get_tree().current_scene
+	set_music(scene != null and scene.scene_file_path == MENU_SCENE)
+
+
+func set_music(on: bool, fade: float = 1.2) -> void:
+	if _music == null:
+		return
+	if on and not _music.playing:
+		_music.play()
+	if _music_tween:
+		_music_tween.kill()
+	_music_tween = create_tween()
+	_music_tween.tween_property(_music, "volume_db", MUSIC_DB if on else -80.0, fade)
+	if not on:
+		_music_tween.tween_callback(_music.stop)
 
 
 # --- Часы и свет ----------------------------------------------------------------
@@ -466,6 +569,8 @@ func get_resource(resource_id: String) -> int:
 func get_resource_icon(resource_id: String) -> Texture2D:
 	if resource_id == "heal" or resource_id == "potion":
 		return load(HEAL_ICON)
+	if resource_id == "gold":
+		return load(ICON_DIR + "Misc/Golden Coin.png")
 	var def: Dictionary = RESOURCE_DEFS.get(resource_id, {})
 	return load(def["icon"]) if def.has("icon") else null
 
@@ -533,25 +638,174 @@ func _generate_board() -> void:
 	board_day = day
 	board_quests.clear()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("board_%d_%d" % [day, START_DEBT])
-	var pool := range(QUEST_POOL.size())
-	# Тасуем пул своим генератором (shuffle() использует глобальный).
-	for i in range(pool.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp: int = pool[i]
-		pool[i] = pool[j]
-		pool[j] = tmp
+	rng.seed = hash("board_%d_%d" % [day, board_seed])
 	var diff := difficulty()
-	for i in mini(BOARD_SIZE, pool.size()):
-		var q: Dictionary = (QUEST_POOL[pool[i]] as Dictionary).duplicate()
-		q["amount"] = int(q["amount"]) + int(q["per_lvl"]) * diff
-		q["gold"] = int(q["gold"]) + 5 * diff
+	var used_types: Array = []
+	var weights: Array = TIER_WEIGHTS[mini(diff, TIER_WEIGHTS.size() - 1)]
+	var boss_slot := rng.randi_range(0, BOARD_SIZE - 1) if is_boss_available() else -1
+	for slot in BOARD_SIZE:
+		var q: Dictionary
+		if slot == boss_slot:
+			q = BOSS_QUEST.duplicate()
+			q["gold"] = int(q["gold"]) + 10 * maxi(0, diff - BOSS_UNLOCK_INSTALLMENTS)
+		else:
+			q = _roll_quest(rng, _roll_tier(rng, weights), diff, used_types)
+		q["id"] = "d%d_s%d" % [day, slot]
 		q["taken"] = false
 		board_quests.append(q)
 
 
+## Случайная сложность листка по весам [EASY, MEDIUM, HARD].
+func _roll_tier(rng: RandomNumberGenerator, weights: Array) -> int:
+	var total := 0
+	for w: int in weights:
+		total += w
+	var r := rng.randi_range(1, total)
+	for i in weights.size():
+		r -= int(weights[i])
+		if r <= 0:
+			return i
+	return Tier.EASY
+
+
+## Случайный заказ тира tier из шаблонов (тип не повторяется на доске; яйца/комнаты/
+## «зачистка» — разные типы, а три разных collect — разные предметы).
+func _roll_quest(rng: RandomNumberGenerator, tier: int, diff: int, used_types: Array) -> Dictionary:
+	var options: Array = []
+	for t: Dictionary in QUEST_TEMPLATES:
+		var key := String(t["type"]) + String(t.get("item", ""))
+		var am: Vector2i = t["amount"][tier]
+		if am != Vector2i.ZERO and not used_types.has(key):
+			options.append(t)
+	var tpl: Dictionary = options[rng.randi_range(0, options.size() - 1)]
+	used_types.append(String(tpl["type"]) + String(tpl.get("item", "")))
+	var range_: Vector2i = tpl["amount"][tier]
+	var amount := rng.randi_range(range_.x, range_.y)
+	var k := 1.0 + TIER_SCALE_PER_LVL * diff
+	if tpl["scales"]:
+		amount = roundi(amount * k)
+	var gold_range: Vector2i = TIER_GOLD[tier]
+	# Награда округлена до 5g — на листке выглядит как настоящая цена.
+	if day_modifier() == "bounty":
+		k *= 1.25
+	var gold := roundi(rng.randi_range(gold_range.x, gold_range.y) * k / 5.0) * 5
+	var potions: int = TIER_POTIONS[tier]
+	if tier == Tier.MEDIUM and rng.randf() < MEDIUM_POTION_CHANCE:
+		potions = 1
+	var clients: Array = tpl["clients"]
+	var q := {
+		"type": tpl["type"], "tier": tier, "stars": tier + 1, "amount": amount,
+		"gold": gold, "potions": potions, "icon": tpl["icon"],
+		"title": tpl["titles"][tier], "client": clients[rng.randi_range(0, clients.size() - 1)],
+		"desc": tpl["desc"],
+	}
+	if tpl.has("item"):
+		q["item"] = tpl["item"]
+	return q
+
+
+# --- Особенность дня ------------------------------------------------------------------
+## Каждый день в лесу что-то своё (видно на доске объявлений и при входе в лес).
+## 1-й день всегда спокойный. Выбор детерминирован от дня и зерна игры.
+const DAY_MODS := {
+	"calm": {"name": "Calm Day", "desc": "A quiet day in the forest.", "color": Color("a9c548"), "weight": 25},
+	"golden": {"name": "Golden Hour", "desc": "Monsters drop double loot!", "color": Color("ffd569"), "weight": 15},
+	"hunt": {"name": "Elite Hunt", "desc": "Two extra elite monsters roam the forest.", "color": Color("e1a171"), "weight": 15},
+	"treasure": {"name": "Treasure Day", "desc": "Two extra chests are hidden in the forest.", "color": Color("5d96d0"), "weight": 15},
+	"bounty": {"name": "Bounty Day", "desc": "All quests pay 25% more.", "color": Color("eaa5ff"), "weight": 15},
+	"swarm": {"name": "Slime Swarm", "desc": "The forest is crawling with slimes.", "color": Color("8fd85a"), "weight": 15},
+}
+
+
+func day_modifier() -> String:
+	if day <= 1:
+		return "calm"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("mod_%d_%d" % [day, board_seed])
+	var total := 0
+	for id: String in DAY_MODS:
+		total += int(DAY_MODS[id]["weight"])
+	var r := rng.randi_range(1, total)
+	for id: String in DAY_MODS:
+		r -= int(DAY_MODS[id]["weight"])
+		if r <= 0:
+			return id
+	return "calm"
+
+
+func day_mod_info() -> Dictionary:
+	return DAY_MODS[day_modifier()]
+
+
+## Множитель выпадения лута с врагов (Golden Hour — x2, только в лесу: сердце голема одно).
+func loot_multiplier() -> int:
+	var scene := get_tree().current_scene
+	var in_forest := scene != null and scene.scene_file_path == FOREST_SCENE
+	return 2 if in_forest and day_modifier() == "golden" else 1
+
+
+## Последний этап долга: на доске висит WANTED-плакат на Каменного Голема.
+func is_boss_available() -> bool:
+	return not boss_defeated and debt_total > 0 and installments_paid >= BOSS_UNLOCK_INSTALLMENTS
+
+
+## На сегодняшней доске висит WANTED-плакат.
+func board_has_boss() -> bool:
+	for q: Dictionary in get_board_quests():
+		if q.get("type", "") == "boss":
+			return true
+	return false
+
+
+func is_boss_quest(q: Dictionary = {}) -> bool:
+	return (active_quest if q.is_empty() else q).get("type", "") == "boss"
+
+
+## Арена: Каменный Голем повержен в этой вылазке.
+func on_boss_slain() -> void:
+	boss_slain_in_run = true
+	boss_defeated = true
+	quest_changed.emit()
+
+
+## Конец игры: вылазка завершается без обычного возврата через портал (обвал руин или
+## последний взнос), хаб при входе проиграет финальную катсцену (ending_cutscene.gd).
+func start_ending(kind: String) -> void:
+	ending_pending = kind
+	active_quest = {}
+	quest_state = QuestState.NONE
+	_active_board_index = -1
+	_in_run = false
+	_returning = false
+	_run_snapshot.clear()
+	spawn_at_portal = false
+	arrived_by_teleport = false
+	Engine.time_scale = 1.0
+	quest_changed.emit()
+
+
+## Финал: долг закрыт целиком (сердце голема или последний взнос). Без сигнала debt_cleared —
+## хаб уже показывает финальную катсцену, а не панель победы.
+func settle_debt_for_ending() -> void:
+	if ending_pending == "golem" and has_stone_heart():
+		resources["stone_heart"] = get_resource("stone_heart") - 1
+		resources_changed.emit("stone_heart", resources["stone_heart"])
+	debt_total = 0
+	installment_due = 0
+	overdue = false
+	debt_changed.emit(debt_total, current_due(), overdue)
+
+
+## Утро для финальной сцены (красивый свет), без смены дня и проверок долга.
+func set_morning_light() -> void:
+	time_of_day = time_for_hour(8.0)
+	phase = phase_at(time_of_day)
+	_apply_light()
+
+
 func quest_icon(q: Dictionary) -> Texture2D:
-	return load(ICON_DIR + String(q.get("icon", "Misc/Scroll.png")))
+	var path := String(q.get("icon", "Misc/Scroll.png"))
+	return load(path if path.begins_with("res://") else ICON_DIR + path)
 
 
 ## «Collect 5 Slime Gel», «Clear 4 rooms»...
@@ -568,6 +822,8 @@ func quest_goal_text(q: Dictionary) -> String:
 			return "Defeat %d monsters" % n
 		"clear":
 			return "Clear the whole forest"
+		"boss":
+			return "Slay the Stone Golem"
 	return ""
 
 
@@ -628,6 +884,8 @@ func quest_progress() -> int:
 			return maxi(0, enemies_total - enemies_alive)
 		"clear":
 			return 1 if enemies_total > 0 and enemies_alive == 0 else 0
+		"boss":
+			return 1 if boss_slain_in_run else 0
 	return 0
 
 
@@ -643,9 +901,10 @@ func start_run() -> bool:
 	_in_run = true
 	_run_snapshot = resources.duplicate()
 	_run_snapshot["trophy"] = trophy_coins
+	boss_slain_in_run = false
 	arrived_by_teleport = true
 	quest_changed.emit()
-	get_tree().change_scene_to_file(FOREST_SCENE)
+	get_tree().change_scene_to_file(ARENA_SCENE if is_boss_quest() else FOREST_SCENE)
 	return true
 
 
@@ -660,6 +919,8 @@ func _resolve_quest(returned_alive: bool) -> void:
 		"potions": int(active_quest.get("potions", 0)) if done else 0,
 	}
 	if done:
+		if is_boss_quest():
+			boss_defeated = true
 		add_gold(int(active_quest["gold"]))
 		var p := int(active_quest.get("potions", 0))
 		if p > 0:
@@ -828,15 +1089,29 @@ func add_gold(amount: int) -> void:
 
 
 ## Взнос можно внести в любой момент в хабе (заранее — тоже).
+## Каменное сердце торговец принимает вместо целого взноса (оно не продаётся).
 func can_pay_installment() -> bool:
-	return not is_game_over and gold >= current_due() and current_due() > 0
+	return not is_game_over and current_due() > 0 and (gold >= current_due() or has_stone_heart())
+
+
+func has_stone_heart() -> bool:
+	return get_resource("stone_heart") > 0
+
+
+## true — последний взнос был оплачен Каменным сердцем (для реплики торговца).
+var last_paid_with_heart: bool = false
 
 
 func pay_installment() -> bool:
 	if not can_pay_installment():
 		return false
 	var due := current_due()
-	add_gold(-due)
+	last_paid_with_heart = has_stone_heart()
+	if last_paid_with_heart:
+		resources["stone_heart"] = get_resource("stone_heart") - 1
+		resources_changed.emit("stone_heart", resources["stone_heart"])
+	else:
+		add_gold(-due)
 	debt_total -= due
 	installments_paid += 1
 	installment_due = INSTALLMENT
@@ -920,6 +1195,9 @@ func difficulty() -> int:
 func _on_all_enemies_defeated() -> void:
 	if is_in_hub() or _returning or enemies_total == 0 or _clear_bonus_paid:
 		return
+	var scene := get_tree().current_scene
+	if scene == null or scene.scene_file_path != FOREST_SCENE:
+		return   # премия только за лес (на арене босса своя награда)
 	_clear_bonus_paid = true
 	add_gold(CLEAR_BONUS)
 	forest_cleared.emit(CLEAR_BONUS)
@@ -953,6 +1231,11 @@ func new_game() -> void:
 	quest_expired = false
 	arrived_by_teleport = false
 	intro_pending = true
+	boss_defeated = false
+	boss_slain_in_run = false
+	boss_announced = false
+	ending_pending = ""
+	board_seed = randi()
 	inventory_order.clear()
 	_in_run = false
 	_run_snapshot.clear()
@@ -970,3 +1253,4 @@ func _sync_scene() -> void:
 	var scene := get_tree().current_scene
 	if scene != _tracked_scene:
 		reset_level()
+		_update_music()

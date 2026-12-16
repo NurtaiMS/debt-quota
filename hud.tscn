@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://bv3cvtkv8jgn4"]
 
 [ext_resource type="Script" uid="uid://bef3qw4fxkiyl" path="res://hud.gd" id="1_hud"]
-[ext_resource type="FontFile" uid="uid://buk0btluxvf0k" path="res://Assets/UI/Game UI Pixel Art/6 Font/CraftPixNet Survival Kit.otf" id="2_font"]
+[ext_resource type="FontFile" path="res://Assets/UI/Fonts/FusionPixel/fusion-pixel-10px-proportional-latin.ttf" id="2_font"]
 [ext_resource type="Script" uid="uid://bi5kaw8xuqqlm" path="res://pixel_label.gd" id="10_pixlabel"]
 
 [sub_resource type="Theme" id="Theme_hud"]

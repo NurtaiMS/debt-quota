@@ -29,9 +29,24 @@ const ROOMS := {
 ## Тир -> [мин, макс] врагов и веса видов (слайм / гриб / куст).
 const TIERS := {
 	1: {"count": Vector2i(2, 3), "weights": [60, 40, 0]},
-	2: {"count": Vector2i(2, 4), "weights": [35, 40, 25]},
-	3: {"count": Vector2i(3, 4), "weights": [20, 35, 45]},
+	2: {"count": Vector2i(2, 4), "weights": [40, 42, 18]},
+	3: {"count": Vector2i(3, 4), "weights": [32, 40, 28]},
 }
+## Лимит кустов-монстров (самые живучие и «толстые» враги): не больше BUSH_PER_ROOM в комнате
+## и BUSH_BASE (+1 за каждый взнос, до BUSH_CAP) на весь лес. Сверх лимита — слайм или гриб.
+## Дерева хватает на HARD-заказ: в среднем 4-6 кустов * 1.5 бревна ≈ 6-9 при заказе на 4-6.
+## Рост сложности БЕЗ «толстения» врагов: обычные враги всегда с базовым HP, а с каждым
+## взносом в лесу появляются элитные (x3 HP, монеты) и дневные миньоны-големы.
+const ELITE_MAX := 4
+const ELITE_GOLD := Vector2i(15, 25)
+const DAY_MINION_MAX := 2
+const DAY_MINION_GOLD := 6
+## Сундуки: 1 на лес, в Treasure Day +2. Золото внутри растёт со взносами.
+const CHEST_GOLD := Vector2i(12, 20)
+const CHEST_SCRIPT := preload("res://chest.gd")
+const BUSH_PER_ROOM := 2
+const BUSH_BASE := 5
+const BUSH_CAP := 7
 ## Сетка комнат (колонка, ряд) — для камеры по комнатам и миникарты. Комната с учётом
 ## стен: 30x22 тайла, шаг сетки 32x24 тайла (между комнатами коридоры по 2 тайла).
 const GRID := {
@@ -67,6 +82,8 @@ func _ready() -> void:
 		_taken.append((portal as Node2D).global_position)
 	_spawn_enemies()
 	_spawn_trophies()
+	_spawn_chests()
+	_announce_day_mod.call_deferred()
 	_setup_room_view.call_deferred()
 	GameState.phase_changed.connect(_on_phase_changed)
 	_place_player_on_spawn_portal()
@@ -203,22 +220,91 @@ func _player_alive() -> bool:
 
 func _spawn_enemies() -> void:
 	var diff := GameState.difficulty()
+	var mod := GameState.day_modifier()
+	var bush_left := mini(BUSH_BASE + diff, BUSH_CAP)
+	var candidates: Array = []          # враги дальних комнат — кандидаты в элиту
 	for room_id: String in ROOMS:
 		var info: Array = ROOMS[room_id]
 		var tier: Dictionary = TIERS[info[2]]
 		var count_range: Vector2i = tier["count"]
 		var count := randi_range(count_range.x, count_range.y)
-		if info[2] >= 2:
-			count += diff                     # лес злее после каждого взноса
+		if info[2] >= 3:
+			count += diff                     # дальние комнаты гуще после каждого взноса
+		if mod == "swarm":
+			count += 1
+		var room_bushes := 0
 		for i in count:
 			var pos := _random_spot(info[0], info[1])
 			if pos == Vector2.INF:
 				continue
-			var enemy: Node2D = _pick_enemy(tier["weights"]).instantiate()
+			var weights: Array = (tier["weights"] as Array).duplicate()
+			if mod == "swarm":
+				weights[0] = int(weights[0]) * 3   # Slime Swarm: слизни повсюду
+			if bush_left <= 0 or room_bushes >= BUSH_PER_ROOM:
+				weights[2] = 0
+			var scene := _pick_enemy(weights)
+			if scene == BUSH:
+				bush_left -= 1
+				room_bushes += 1
+			var enemy: Node2D = scene.instantiate()
 			enemy.set("room_id", room_id)
-			enemy.set("max_hp", int(enemy.get("max_hp")) + diff)
 			enemy.position = enemies_root.to_local(pos)
 			enemies_root.add_child(enemy)
+			if info[2] >= 2:
+				candidates.append(enemy)
+
+	# Элита: по одной за каждый взнос (+2 в Elite Hunt), не больше ELITE_MAX.
+	var elites := mini(diff + (2 if mod == "hunt" else 0), ELITE_MAX)
+	candidates.shuffle()
+	for i in mini(elites, candidates.size()):
+		candidates[i].call("make_elite", randi_range(ELITE_GOLD.x, ELITE_GOLD.y))
+
+	# Дневные миньоны-големы (после 1-го взноса): живут в дальних комнатах, не охотятся
+	# через весь лес, как ночные, а нападают, когда герой зайдёт к ним.
+	var far: Array = []
+	for room_id: String in ROOMS:
+		if ROOMS[room_id][2] >= 3:
+			far.append(room_id)
+	far.shuffle()
+	for i in mini(mini(diff, DAY_MINION_MAX), far.size()):
+		var info: Array = ROOMS[far[i]]
+		var pos := _random_spot(info[0], info[1])
+		if pos == Vector2.INF:
+			continue
+		var m: Node2D = MINION.instantiate()
+		m.set("hunt_player", false)
+		m.set("room_id", far[i])
+		m.set("gold_drop", DAY_MINION_GOLD)
+		m.remove_from_group("night_minion")
+		m.position = enemies_root.to_local(pos)
+		enemies_root.add_child(m)
+
+
+func _spawn_chests() -> void:
+	var count := 1 + (2 if GameState.day_modifier() == "treasure" else 0)
+	var rooms: Array = []
+	for room_id: String in ROOMS:
+		if ROOMS[room_id][2] >= 2:
+			rooms.append(room_id)
+	rooms.shuffle()
+	for i in mini(count, rooms.size()):
+		var info: Array = ROOMS[rooms[i]]
+		var pos := _random_spot(info[0], info[1])
+		if pos == Vector2.INF:
+			continue
+		var chest: Area2D = CHEST_SCRIPT.new()
+		chest.set("gold", randi_range(CHEST_GOLD.x, CHEST_GOLD.y) + 3 * GameState.difficulty())
+		chest.position = trophies_root.to_local(pos)
+		trophies_root.add_child(chest)
+
+
+## После приветствия HUD — какая сегодня особенность леса.
+func _announce_day_mod() -> void:
+	await get_tree().create_timer(4.6).timeout
+	if not is_inside_tree() or GameState.is_run_finishing():
+		return
+	var info := GameState.day_mod_info()
+	_hint("Today: %s - %s" % [info["name"], info["desc"]], 4.0)
 
 
 func _pick_enemy(weights: Array) -> PackedScene:

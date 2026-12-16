@@ -24,6 +24,8 @@ enum Mode { EXIT, TELEPORT }
 @export var next_scene_delay: float = 1.5
 ## Проиграть вспышку прибытия при старте уровня (портал на спавне).
 @export var play_arrival_on_start: bool = false
+## Своя подсказка, пока портал запечатан (пусто — стандартная про врагов/трофеи).
+@export var sealed_message: String = ""
 
 @export var locked_tint: Color = Color(0.55, 0.55, 0.6, 1.0)
 @export var glow_color: Color = Color(0.45, 0.95, 1.0, 1.0)
@@ -158,6 +160,8 @@ func _on_arrival() -> void:
 func _blocked_message() -> String:
 	if night_sealed:
 		return "The night seals the portal! Defeat the golems or survive till dawn."
+	if sealed_message != "":
+		return sealed_message
 	if require_enemies_cleared and not GameState.are_enemies_cleared():
 		return "Portal sealed! Clear the rooms: %d enemies left" % GameState.enemies_alive
 	if require_all_trophies and not GameState.has_all_trophies():

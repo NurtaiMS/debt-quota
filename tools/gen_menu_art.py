@@ -8,7 +8,7 @@
   Sprites/Menu/cloud_0..3.png — облака (плывут в коде)
   Sprites/Menu/boat.png       — лодка у пирса (покачивается в коде)
   Sprites/Menu/hero_tiny.png  — крошечный герой: телепортируется на платформе портала
-  Sprites/Menu/title.png      — логотип DEBT & QUOTA (шрифт игры + нарисованный «&»; в игре x3)
+  Sprites/Menu/title.png      — логотип SUNSTONE (шрифт игры, «O» — солнечный камень; в игре x2)
 
 Слои рисуются как есть друг на друга; движение (облака, блики, параллакс) — в main_menu.gd.
 Запуск: python tools/gen_menu_art.py
@@ -452,71 +452,87 @@ def hero_tiny_mask() -> Image.Image:
     return out
 
 
-FONT = ROOT / "Assets" / "UI" / "Game UI Pixel Art" / "6 Font" / "CraftPixNet Survival Kit.otf"
-# «&» нет в шрифте — рисуем сами, в том же стиле (штрих 2px, высота заглавных 10px).
-AMP = [
-    "..####...",
-    ".##..##..",
-    ".##..##..",
-    "..####...",
-    ".####..##",
-    "##..##.##",
-    "##...###.",
-    "##....##.",
-    "###..####",
-    ".####..##",
-]
+FONT = ROOT / "Assets" / "UI" / "Fonts" / "FusionPixel" / "fusion-pixel-10px-proportional-latin.ttf"
 GOLD_ROWS = [(255, 244, 196), (255, 230, 140), (255, 213, 105), (255, 213, 105), (255, 200, 92),
              (250, 184, 80), (240, 164, 66), (226, 144, 52), (209, 124, 40), (184, 100, 34)]
-RED_ROWS = [(255, 150, 140), (250, 110, 104), (232, 68, 68), (232, 68, 68), (220, 56, 62),
-            (206, 48, 58), (190, 40, 54), (170, 34, 50), (150, 28, 46), (128, 22, 40)]
 T_INK = (37, 19, 26, 255)
 T_SHADOW = (96, 36, 52, 255)
+# Солнечный камень вместо «O»: раскалённое ядро, каменная оправа, лучи.
+SUN_CORE = [(255, 250, 220), (255, 232, 150), (255, 200, 90), (244, 150, 50), (214, 98, 34)]
+SUN_STONE = (122, 112, 120)
+SUN_STONE_LIT = (168, 158, 164)
 
 
 def _glyph_mask(text: str) -> list:
-    """Строка шрифтом в родном размере (16px: заглавные 10px) -> маска пикселей [y][x]."""
+    """Строка шрифтом игры в 2x (20px: штрих 2px, заглавные 14px) -> маска пикселей [y][x]."""
     from PIL import ImageDraw, ImageFont
-    f = ImageFont.truetype(str(FONT), 16)
-    im = Image.new("L", (16 * len(text) + 8, 32), 0)
-    ImageDraw.Draw(im).text((0, 0), text, font=f, fill=255)
+    f = ImageFont.truetype(str(FONT), 20)
+    im = Image.new("L", (20 * len(text) + 8, 40), 0)
+    d = ImageDraw.Draw(im)
+    d.fontmode = "1"
+    d.text((0, 0), text, font=f, fill=255)
     bb = im.getbbox()
     im = im.crop((bb[0], bb[1], bb[2], bb[3]))
     return [[im.getpixel((x, y)) > 127 for x in range(im.width)] for y in range(im.height)]
 
 
 def title() -> Image.Image:
-    """Логотип: DEBT / & QUOTA — золото с градиентом, контур, объёмная тень вниз-вправо."""
-    debt = _glyph_mask("DEBT")
-    quota = _glyph_mask("QUOTA")
-    amp = [[c == "#" for c in row] for row in AMP]
-    gap = 4
-    w = max(len(debt[0]), len(amp[0]) + 3 + len(quota[0])) + 4
-    h = len(debt) + gap + len(quota) + 4
-    fill = {}                                   # (x, y) -> цвет
-    def put(mask, ox, oy, rows):
+    """Логотип SUNSTONE: золото с градиентом, контур, объёмная тень; «O» — солнечный камень."""
+    left = _glyph_mask("SUNST")
+    right = _glyph_mask("NE")
+    cap = len(left)                              # высота заглавных (14)
+    gem = cap + 2                                # камень чуть крупнее букв
+    gap = 3
+    pad = 4                                      # место под лучи
+    w = pad + len(left[0]) + gap + gem + gap + len(right[0]) + pad
+    h = cap + pad * 2 + 3
+    fill = {}                                    # (x, y) -> цвет (буквы и оправа — с тенью)
+    glow = {}                                    # лучи — без тени и контура
+    def put(mask, ox, oy):
         for y, row in enumerate(mask):
             for x, on in enumerate(row):
                 if on:
-                    fill[(ox + x, oy + y)] = rows[min(len(rows) - 1, y * len(rows) // len(mask))] + (255,)
-    put(debt, 1, 1, GOLD_ROWS)
-    y2 = 1 + len(debt) + gap
-    put(amp, 1, y2, RED_ROWS)
-    put(quota, 1 + len(amp[0]) + 3, y2, GOLD_ROWS)
+                    fill[(ox + x, oy + y)] = GOLD_ROWS[min(len(GOLD_ROWS) - 1, y * len(GOLD_ROWS) // len(mask))] + (255,)
+    put(left, pad, pad)
+    gx = pad + len(left[0]) + gap
+    put(right, gx + gem + gap, pad)
+    # Камень: круг диаметром gem, каменная оправа 2px, внутри — раскалённое ядро.
+    cx, cy = gx + (gem - 1) / 2.0, pad - 1 + (gem - 1) / 2.0
+    r = gem / 2.0
+    for y in range(int(cy - r) - 1, int(cy + r) + 2):
+        for x in range(int(cx - r) - 1, int(cx + r) + 2):
+            d = math.hypot(x - cx, y - cy)
+            if d <= r:
+                if d > r - 2.2:
+                    lit = (x - cx) + (y - cy) < 0
+                    fill[(x, y)] = (SUN_STONE_LIT if lit else SUN_STONE) + (255,)
+                else:
+                    k = min(len(SUN_CORE) - 1, int(d / (r - 2.2) * len(SUN_CORE)))
+                    fill[(x, y)] = SUN_CORE[k] + (255,)
+    fill[(int(cx) - 2, int(cy) - 2)] = (255, 255, 255, 255)   # блик
+    # Лучи: 8 коротких, от оправы наружу.
+    for i in range(8):
+        a = i * math.pi / 4
+        for t in (r + 1.4, r + 2.6):
+            p = (int(round(cx + math.cos(a) * t)), int(round(cy + math.sin(a) * t)))
+            if p not in fill:
+                glow[p] = (255, 214, 110, 255) if t < r + 2 else (255, 170, 70, 200)
     im = Image.new("RGBA", (w, h), CLEAR)
-    # Тень: 2px вниз-вправо (тёмно-бордовая), контур — вокруг букв и тени.
     shadow = {(x + dx, y + dy) for (x, y) in fill for dx, dy in ((1, 1), (1, 2), (0, 2))} - set(fill)
     body = set(fill) | shadow
     outline = {(x + dx, y + dy) for (x, y) in body for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))} - body
     for p in outline:
-        if 0 <= p[0] < w and 0 <= p[1] < h:
+        if 0 <= p[0] < w and 0 <= p[1] < h and p not in glow:
             im.putpixel(p, T_INK)
     for p in shadow:
         if 0 <= p[0] < w and 0 <= p[1] < h:
             im.putpixel(p, T_SHADOW)
+    for p, c in glow.items():
+        if 0 <= p[0] < w and 0 <= p[1] < h and p not in body:
+            im.putpixel(p, c)
     for p, c in fill.items():
         im.putpixel(p, c)
-    return im
+    return im.crop(im.getbbox())
 
 
 def main() -> None:

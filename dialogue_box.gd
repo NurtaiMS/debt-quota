@@ -214,7 +214,7 @@ func _wrap(src: String) -> String:
 		var line := ""
 		for word in paragraph.split(" "):
 			var test := word if line == "" else line + " " + word
-			if f.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, text_label.font_size_px).x > max_w and line != "":
+			if f.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, PixelLabel.px(text_label.font_size_px)).x > max_w and line != "":
 				out.append(line)
 				line = word
 			else:

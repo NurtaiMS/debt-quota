@@ -162,8 +162,9 @@ func _draw_corner_text(text: String) -> void:
 	if k <= 0.0:
 		k = 1.0
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0 / k, 1.0 / k))
-	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var fs := PixelLabel.px(16)
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pos := Vector2(size.x * k - w - 4.0, size.y * k - 5.0)
-	draw_string_outline(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, UIKit.C_INK)
-	draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	draw_string_outline(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, UIKit.C_INK)
+	draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

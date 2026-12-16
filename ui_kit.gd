@@ -4,7 +4,10 @@ extends RefCounted
 ## Палитра взята из Assets/UI/Game UI Pixel Art/4 Palette — окна в одном стиле с остальным UI.
 ## Окна свёрстаны в сетке 640x360 на CanvasLayer со scale = 2: иконки 32x32 рисуются ровно 2x.
 
-const FONT_PATH := "res://Assets/UI/Game UI Pixel Art/6 Font/CraftPixNet Survival Kit.otf"
+## Fusion Pixel 10px (SIL OFL 1.1, TakWolf; см. Assets/UI/Fonts/FusionPixel/OFL.txt) —
+## чёткий пиксельный шрифт с латиницей и кириллицей, сетка 10 px.
+## Размеры приводятся к его пиксельной сетке в PixelLabel.px().
+const FONT_PATH := "res://Assets/UI/Fonts/FusionPixel/fusion-pixel-10px-proportional-latin.ttf"
 
 const C_INK := Color("25131a")         # самый тёмный (контур)
 const C_PANEL := Color("3d253b")       # фон панелей
@@ -42,7 +45,13 @@ static var _theme: Theme
 static func theme() -> Theme:
 	if _theme == null:
 		_theme = Theme.new()
-		_theme.default_font = load(FONT_PATH)
+		var f: Font = load(FONT_PATH)
+		# Пиксельный шрифт: без сглаживания, хинтинга и субпиксельного сдвига — иначе «мыло».
+		if f is FontFile:
+			(f as FontFile).antialiasing = TextServer.FONT_ANTIALIASING_NONE
+			(f as FontFile).hinting = TextServer.HINTING_NONE
+			(f as FontFile).subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+		_theme.default_font = f
 		_theme.default_font_size = 8
 		_theme.set_color(&"font_color", &"Label", Color.WHITE)
 		_theme.set_color(&"font_outline_color", &"Label", C_INK)
@@ -83,7 +92,7 @@ static func label(text: String, size_px: int = 32, color: Color = C_TEXT,
 	l.font_size_px = size_px
 	l.modulate = color
 	l.horizontal_alignment = align
-	l.outline_px = 6 if size_px >= 32 else (5 if size_px >= 20 else 4)
+	l.outline_px = 6 if size_px >= 32 else 4   # тонкие штрихи Fusion Pixel не «заливаются» обводкой
 	return l
 
 
@@ -126,7 +135,7 @@ static func wrap(text: String, size_px: int, max_width: float, ui_scale: float =
 		var line := ""
 		for word in paragraph.split(" "):
 			var probe := word if line == "" else line + " " + word
-			if line != "" and f.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > limit:
+			if line != "" and f.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, PixelLabel.px(size_px)).x > limit:
 				out.append(line)
 				line = word
 			else:

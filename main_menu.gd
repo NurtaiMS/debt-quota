@@ -1,5 +1,5 @@
 extends Node
-## Главное меню «Debt & Quota»: живой пиксельный пейзаж (закат над островом), заголовок,
+## Главное меню «SUNSTONE»: живой пиксельный пейзаж (закат над островом), заголовок,
 ## пункты New Game / Settings / Exit, окно настроек.
 ## Сетка 640x360 на CanvasLayer со scale 2 (как HUD) — поверх свет суток GameState не действует.
 ## Фон — слои tools/gen_menu_art.py (Sprites/Menu); облака, блики на воде, звёзды, светлячки,
@@ -162,7 +162,7 @@ void fragment() {
 	COLOR = c;
 }
 """
-const TITLE_SCALE := 3.0
+const TITLE_SCALE := 2.0   # логотип 105x22 -> 210x44 (левее луча портала)
 
 
 func _build_title() -> void:
@@ -190,7 +190,7 @@ func _build_title() -> void:
 	var line := ColorRect.new()
 	line.color = Color(UIKit.C_BORDER, 0.9)
 	line.position = Vector2(x + 2, bottom + 6)
-	line.size = Vector2(150, 1)
+	line.size = Vector2(logo.size.x * TITLE_SCALE - 4.0, 1)
 	_title.add_child(line)
 	var tag := UIKit.label("Every coin counts.", UIKit.TEXT_SMALL, UIKit.C_PARCHMENT)
 	tag.position = Vector2(x + 2, bottom + 11)
@@ -231,6 +231,8 @@ func _activate(i: int) -> void:
 		return
 	_select(i)
 	_items[i].flash()
+	# Звук — через автозагрузку: при New Game / Exit сцена меню сразу уходит.
+	Sfx.play(GameState, Sfx.click(), -4.0, 1.0)
 	match i:
 		0: _leave(func() -> void: GameState.new_game())
 		1: _open_settings()
@@ -288,6 +290,7 @@ func _open_settings() -> void:
 
 
 func _close_settings() -> void:
+	Sfx.play(GameState, Sfx.click(), -6.0, 0.8)
 	GameSettings.save()
 	_mode = Mode.MAIN
 	var t := create_tween()
@@ -303,6 +306,7 @@ func _select_setting(i: int) -> void:
 
 ## dir: -1 / +1 (A/D); click — переключить / прибавить по кругу.
 func _change_setting(i: int, dir: int, click: bool = false) -> void:
+	Sfx.play(GameState, Sfx.click(), -6.0, 1.15)
 	match i:
 		0: GameSettings.fullscreen = not GameSettings.fullscreen
 		1: GameSettings.vsync = not GameSettings.vsync

@@ -1,0 +1,17 @@
+[gd_scene format=3 uid="uid://cqdy8ra5bp2ir"]
+
+[ext_resource type="Script" uid="uid://nxskexblyuvi" path="res://golem_arena.gd" id="1_arena"]
+[ext_resource type="PackedScene" uid="uid://3djibecy6ffn" path="res://player.tscn" id="2_player"]
+[ext_resource type="PackedScene" uid="uid://bv3cvtkv8jgn4" path="res://hud.tscn" id="3_hud"]
+
+[node name="GolemArena" type="Node2D" unique_id=289234398]
+script = ExtResource("1_arena")
+
+[node name="Entities" type="Node2D" parent="." unique_id=1946241307]
+y_sort_enabled = true
+
+[node name="Player" parent="Entities" unique_id=1411087339 instance=ExtResource("2_player")]
+position = Vector2(576, 568)
+
+[node name="HUD" parent="." unique_id=1511031676 instance=ExtResource("3_hud")]
+show_intro_hint = false

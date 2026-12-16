@@ -71,9 +71,14 @@ func _on_body_entered(body: Node2D) -> void:
 	_collected = true
 	set_deferred("monitoring", false)
 	if resource_id == "heal":
+		Sfx.play_global(get_tree(), Sfx.pickup(), -6.0, 0.8)
 		if body.has_method("heal"):
 			body.heal(amount)
+	elif resource_id == "gold":
+		Sfx.play_global(get_tree(), Sfx.coin(), -8.0, randf_range(0.95, 1.1))
+		GameState.add_gold(amount)
 	else:
+		Sfx.play_global(get_tree(), Sfx.pickup(), -8.0, randf_range(0.95, 1.1))
 		GameState.add_resource(resource_id, amount)
 	var tween := create_tween().set_parallel()
 	tween.tween_property(sprite, "scale", sprite.scale * 1.6, 0.15)

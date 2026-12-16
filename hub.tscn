@@ -3,7 +3,7 @@
 [ext_resource type="Texture2D" uid="uid://dfo2ox1ywqqc" path="res://Assets/UI/Game UI Pixel Art/1 Frames/Back3.png" id="banner"]
 [ext_resource type="Texture2D" uid="uid://dxjsij3n7qfub" path="res://Assets/EPIC RPG World Pack - [FREE Demo]Grass Land 2.0-REWORK/Tilesets and props/bridge.png" id="bridge_tex"]
 [ext_resource type="Script" uid="uid://ddr7a8gsruqm6" path="res://dialogue_box.gd" id="dialog_gd"]
-[ext_resource type="FontFile" uid="uid://buk0btluxvf0k" path="res://Assets/UI/Game UI Pixel Art/6 Font/CraftPixNet Survival Kit.otf" id="font"]
+[ext_resource type="FontFile" path="res://Assets/UI/Fonts/FusionPixel/fusion-pixel-10px-proportional-latin.ttf" id="font"]
 [ext_resource type="Texture2D" uid="uid://n8cgx0ugxfq5" path="res://Assets/UI/Game UI Pixel Art/1 Frames/Frame1.png" id="frame"]
 [ext_resource type="Texture2D" uid="uid://bkqsvqoqiruei" path="res://Assets/UI/Game UI Pixel Art/1 Frames/Frame2.png" id="frame2"]
 [ext_resource type="Texture2D" uid="uid://bi174qcgi205w" path="res://Assets/EPIC RPG World Pack - [FREE Demo]Grass Land 2.0-REWORK/Tilesets and props/Tilesets and props Demo.png" id="grassland"]

@@ -13,7 +13,7 @@ const WIN := Rect2(40, 20, 560, 320)
 const COLS := 6
 const ROWS := 4
 const GAP := 4.0
-const LOOT := ["slime_gel", "mushroom", "wood", "trophy"]
+const LOOT := ["stone_heart", "slime_gel", "mushroom", "wood", "trophy"]
 const GEAR := ["potion"]
 const ITEM_INFO := {
 	"potion": {"name": "Health Potion", "rarity": "uncommon", "type": "Consumable",
@@ -26,6 +26,8 @@ const ITEM_INFO := {
 		"desc": "A sturdy log chopped off a bush monster."},
 	"trophy": {"rarity": "rare", "type": "Trophy",
 		"desc": "A dragon egg found deep in the forest. Collectors adore it."},
+	"stone_heart": {"rarity": "legendary", "type": "Boss trophy",
+		"desc": "The still-warm core of the Stone Golem. The merchant takes it instead of a whole installment."},
 }
 const EQUIP := {
 	"blade": {"icon": "res://Assets/Pixel Art Icon Pack - RPG/Weapon & Tool/Iron Sword.png",

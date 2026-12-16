@@ -30,7 +30,7 @@ static func frame(parent: Control, rect: Rect2, alpha: float = 0.92) -> Panel:
 
 
 static func text_width(text: String, size_px: int) -> float:
-	return ceilf(UIKit.font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x / 2.0)
+	return ceilf(UIKit.font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, PixelLabel.px(size_px)).x / 2.0)
 
 
 # =====================================================================================
@@ -38,7 +38,7 @@ static func text_width(text: String, size_px: int) -> float:
 ## след урона, вспышка лечения), под ней лента с золотом и зельями [Q].
 ## Рамка полосы и медальон — пиксель-арт tools/gen_hud_art.py (Sprites/UI).
 class HeroPlate extends Control:
-	const MIN_W := 140.0      # = ширине трекера задания под плашкой
+	const MIN_W := 164.0      # = ширине трекера задания под плашкой (QuestTracker.W)
 	const H := 42.0
 	const BAR_POS := Vector2(18, 5)     # по центру медальона (26x26)
 	const BAR_SIZE := Vector2(132, 16)
@@ -75,7 +75,7 @@ class HeroPlate extends Control:
 		add_child(_portrait)
 		_hp_text = UIKit.label("", 16, UIKit.C_TEXT)
 		_hp_text.position = BAR_POS + Vector2(BAR_SIZE.x + 3, 3)
-		_hp_text.size = Vector2(40, 10)
+		_hp_text.size = Vector2(44, 10)
 		add_child(_hp_text)
 		_coin = UIKit.icon(load(HudWidgets.ICON + "Misc/Golden Coin.png"), 16)
 		_coin.position = Vector2(GOLD_X - 17, ROW_Y)
@@ -90,11 +90,11 @@ class HeroPlate extends Control:
 		_potions.size = Vector2(20, 16)
 		add_child(_potions)
 		_key = UIKit.panel(UIKit.C_INK, UIKit.C_MUTED, 1)
-		_key.size = Vector2(10, 10)
+		_key.size = Vector2(12, 12)
 		add_child(_key)
 		var q := UIKit.label("Q", 16, UIKit.C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		q.outline_px = 0
-		q.size = Vector2(10, 10)
+		q.size = Vector2(12, 12)
 		_key.add_child(q)
 		_layout()
 
@@ -154,8 +154,8 @@ class HeroPlate extends Control:
 		_potion.position = Vector2(px, ROW_Y)
 		_potions.position = Vector2(px + 17, ROW_Y)
 		var kx := px + 17 + HudWidgets.text_width(_potions.text, 32) + 4.0
-		_key.position = Vector2(kx, ROW_Y + 3)
-		_ribbon.end_x = kx + 16.0
+		_key.position = Vector2(kx, ROW_Y + 2)
+		_ribbon.end_x = kx + 18.0
 		_ribbon.queue_redraw()
 		var hp_w := BAR_POS.x + BAR_SIZE.x + 3.0 + HudWidgets.text_width(_hp_text.text, 16)
 		size = Vector2(maxf(maxf(hp_w, _ribbon.end_x + 8.0), MIN_W), H)
@@ -164,7 +164,7 @@ class HeroPlate extends Control:
 	func _float_text(text: String, color: Color, pos: Vector2) -> void:
 		var l := UIKit.label(text, 16, color)
 		l.position = pos + Vector2(0, 4)
-		l.size = Vector2(60, 10)
+		l.size = Vector2(70, 10)
 		add_child(l)
 		var t := create_tween().set_parallel()
 		t.tween_property(l, "position:y", pos.y - 10, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -294,7 +294,7 @@ class HpBar extends Control:
 # =====================================================================================
 ## Карточка под часами. mode: "debt" (хаб) или "forest".
 class StatusCard extends Control:
-	const W := 104.0
+	const W := 116.0          # = ширине часов над карточкой (DayClock)
 	const H := 40.0
 	var mode: String = "debt"
 	var _title: PixelLabel
@@ -315,11 +315,11 @@ class StatusCard extends Control:
 		add_child(_icon)
 		_title = UIKit.label("", 16, UIKit.C_TAN)
 		_title.position = Vector2(22, 5)
-		_title.size = Vector2(60, 10)
+		_title.size = Vector2(W - 66, 10)
 		add_child(_title)
 		_right = UIKit.label("", 16, UIKit.C_TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
-		_right.position = Vector2(W - 50, 5)
-		_right.size = Vector2(44, 10)
+		_right.position = Vector2(W - 46, 5)
+		_right.size = Vector2(40, 10)
 		add_child(_right)
 		_bar = Bar.new()
 		_bar.position = Vector2(6, 17)
@@ -414,7 +414,7 @@ class Bar extends Control:
 # =====================================================================================
 ## Лента подобранного лута: строки растут снизу вверх, одинаковые предметы складываются.
 class LootFeed extends Control:
-	const ROW := Vector2(132, 20)
+	const ROW := Vector2(156, 20)
 	const LIFE := 2.6
 	const MAX_ROWS := 5
 	var _rows: Array = []   # {id, amount, node, label, total, life}
@@ -445,7 +445,7 @@ class LootFeed extends Control:
 		node.add_child(ic)
 		var l := UIKit.label("+%d %s" % [amount, item_name], 16, color)
 		l.position = Vector2(26, 5)
-		l.size = Vector2(80, 10)
+		l.size = Vector2(ROW.x - 66, 10)
 		node.add_child(l)
 		var tl := UIKit.label("x%d" % total, 16, UIKit.C_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 		tl.position = Vector2(ROW.x - 40, 5)

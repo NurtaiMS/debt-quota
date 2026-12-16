@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="Debt & Quota"
+config/name="SUNSTONE"
 run/main_scene="res://main_menu.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
@@ -264,3 +264,5 @@ inventory={
 
 textures/canvas_textures/default_texture_filter=0
 rendering_device/driver.windows="d3d12"
+2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_vertices_to_pixel=true

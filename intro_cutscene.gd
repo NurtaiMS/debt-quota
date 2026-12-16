@@ -348,7 +348,7 @@ func _pop_bubble(b: Node2D) -> void:
 
 
 class _Bubble extends Node2D:
-	const FONT_SIZE := 26
+	const FONT_SIZE := 30   # чёткий размер Fusion Pixel (кратно 10, см. PixelLabel.px)
 	var target: Node2D
 	var offset: Vector2
 	var full_text: String = ""

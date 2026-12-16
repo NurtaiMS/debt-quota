@@ -6,7 +6,7 @@ extends CanvasLayer
 ## Вёрстка в сетке scale = 2; hud.gd двигает трекер под свою панель (set_top).
 
 const UI_SCALE := 2.0
-const W := 140.0
+const W := 164.0          # = HudWidgets.HeroPlate.MIN_W
 const H := 40.0
 
 var _panel: Panel
@@ -102,7 +102,8 @@ func _process(_delta: float) -> void:
 	_count.position.x = W - 46
 	var prog := mini(GameState.quest_progress(), amount)
 	var done := prog >= amount
-	_goal.text = "Done! Return via a portal." if done else GameState.quest_goal_text(q)
+	var done_text := "The Golem has fallen!" if GameState.is_boss_quest() else "Done! Return via a portal."
+	_goal.text = done_text if done else GameState.quest_goal_text(q)
 	_goal.modulate = UIKit.C_GREEN if done else UIKit.C_TEXT
 	_count.text = "%d/%d" % [prog, amount]
 	_bar.ratio = float(prog) / amount

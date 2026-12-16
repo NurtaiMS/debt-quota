@@ -12,6 +12,8 @@ const N := 34                       # размер циферблата в HUD-�
 const SEGMENTS := 16
 const HAND_STEPS := 128             # шагов стрелки за сутки (~3.75 c на шаг)
 const PAD := 4.0
+## Ширина колонки текста справа от циферблата («Evening 21:00» шрифтом 20px — 67 ед.).
+const TEXT_W := 70.0
 const FRAME := preload("res://Assets/UI/Game UI Pixel Art/1 Frames/Frame1.png")
 
 const C_OUTLINE := Color8(40, 22, 30)
@@ -41,7 +43,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
-	size = Vector2(PAD + N + 4 + 58 + PAD, N + PAD * 2)
+	size = Vector2(PAD + N + 4 + TEXT_W + PAD, N + PAD * 2)
 	# Рамка в общем стиле HUD (HudWidgets / UIKit).
 	HudWidgets.frame(self, Rect2(Vector2.ZERO, size))
 
@@ -56,10 +58,12 @@ func _ready() -> void:
 	_day_label.font_size_px = 32
 	_day_label.modulate = UIKit.C_GOLD
 	_day_label.position = Vector2(PAD + N + 4, PAD + 1)
+	_day_label.size = Vector2(TEXT_W, 18)
 	add_child(_day_label)
 	_info_label = PixelLabel.new()
 	_info_label.font_size_px = 16
 	_info_label.position = Vector2(PAD + N + 4, PAD + 22)
+	_info_label.size = Vector2(TEXT_W, 11)
 	add_child(_info_label)
 
 	GameState.day_time_changed.connect(_refresh.unbind(1))

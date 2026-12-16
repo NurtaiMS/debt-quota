@@ -127,11 +127,10 @@ func refresh() -> void:
 		return
 	var quests := GameState.get_board_quests()
 	var available := GameState.can_start_run()
-	var open := 0
-	for q: Dictionary in quests:
-		if not q["taken"]:
-			open += 1
-	_header_info.text = "Posted: %d   Open: %d" % [quests.size(), open]
+	# Особенность дня — в левом углу шапки (цветом самой особенности).
+	var mod := GameState.day_mod_info()
+	_header_info.text = "Today: %s" % mod["name"]
+	_header_info.modulate = mod["color"]
 	_header_day.text = "Day %d  %s  %s" % [GameState.day, GameState.phase_name(), GameState.clock_text()]
 	if _selected >= 0 and (_selected >= quests.size() or (quests[_selected]["taken"] and not _is_active(_selected))):
 		_selected = -1
@@ -179,8 +178,12 @@ func refresh() -> void:
 			_status.text = "No potions! The merchant sells them."
 			_status.modulate = UIKit.C_ORANGE
 		else:
-			_status.text = "Pick one quest. Clear the forest: +%dg bonus." % GameState.CLEAR_BONUS
-			_status.modulate = UIKit.C_BLUE
+			if GameState.board_has_boss():
+				_status.text = "WANTED: the Stone Golem awaits in the ancient ruins!"
+				_status.modulate = UIKit.C_RED
+			else:
+				_status.text = "%s: %s" % [mod["name"], mod["desc"]]
+				_status.modulate = mod["color"]
 	else:
 		_main_action = "meditate"
 		_main_button.label_text = "Meditate [N]"
@@ -259,7 +262,9 @@ class QuestNote extends Control:
 	var stamp: String = ""
 	var stamp_scale: float = 1.0
 	var _stars: int = 1
+	var _tier: int = 0
 	var _hover: bool = false
+	var _badge: QuestBoardUI.TierBadge
 	var _icon: TextureRect
 	var _title: PixelLabel
 	var _client: PixelLabel
@@ -284,6 +289,9 @@ class QuestNote extends Control:
 		_client = UIKit.ink_label("", UIKit.TEXT_SMALL, INK_SOFT)
 		_client.position = Vector2(10, 52)
 		add_child(_client)
+		_badge = QuestBoardUI.TierBadge.new()
+		_badge.position = Vector2(79, 35)
+		add_child(_badge)
 		_goal = UIKit.ink_label("", UIKit.TEXT_SMALL, Color("8a2a1a"))
 		_goal.position = Vector2(10, 69)
 		add_child(_goal)
@@ -312,9 +320,12 @@ class QuestNote extends Control:
 		_client.text = "from " + String(q.get("client", "someone"))
 		_goal.text = UIKit.wrap(GameState.quest_goal_text(q), UIKit.TEXT_SMALL, 142)
 		_desc.text = UIKit.wrap(String(q.get("desc", "")), UIKit.TEXT_SMALL, 142)
-		_reward.text = "Reward: %dg" % int(q["gold"])
-		_potion.visible = int(q.get("potions", 0)) > 0
+		var pots := int(q.get("potions", 0))
+		_reward.text = "Reward: %dg%s" % [int(q["gold"]), "  +%d" % pots if pots > 1 else ""]
+		_potion.visible = pots > 0
 		_stars = int(q.get("stars", 1))
+		_tier = int(q.get("tier", _stars - 1))
+		_badge.set_tier(GameState.TIER_NAMES[_tier], GameState.TIER_COLORS[clampi(_tier, 0, 3)])
 		for c in [_title, _client, _goal, _desc, _reward]:
 			c.size = Vector2(150, 40)
 		# Описание идёт сразу под целью: цель может занять 1–2 строки.
@@ -356,8 +367,14 @@ class QuestNote extends Control:
 		draw_rect(Rect2(Vector2(3, 4), size), Color(0, 0, 0, 0.35))
 		if selected:
 			draw_rect(r.grow(2), UIKit.C_GOLD)
-		draw_rect(r, PAPER_EDGE)
-		draw_rect(r.grow(-1), PAPER)
+		var boss := _tier == GameState.Tier.BOSS
+		draw_rect(r, Color("7a1a1a") if boss else PAPER_EDGE)
+		draw_rect(r.grow(-1), Color("e9cdb0") if boss else PAPER)
+		if boss:
+			# WANTED-плакат: двойная красная рамка и «кровавые» уголки.
+			draw_rect(r.grow(-4), Color(0.55, 0.1, 0.1, 0.8), false, 1.0)
+			for c: Vector2 in [Vector2(4, 4), Vector2(size.x - 9, 4), Vector2(4, size.y - 9)]:
+				draw_rect(Rect2(c, Vector2(5, 5)), Color(0.55, 0.1, 0.1, 0.8))
 		# Пожелтевший низ и загнутый уголок.
 		draw_rect(Rect2(1, size.y - 6, size.x - 2, 5), PAPER_SHADE)
 		draw_colored_polygon(PackedVector2Array([Vector2(size.x - 12, size.y), Vector2(size.x, size.y - 12),
@@ -367,7 +384,8 @@ class QuestNote extends Control:
 		# Разделитель и строка награды.
 		draw_rect(Rect2(10, 64, size.x - 20, 1), Color(INK_SOFT, 0.5))
 		draw_rect(Rect2(10, 145, size.x - 20, 1), Color(INK_SOFT, 0.5))
-		UIKit.draw_stars(self, Vector2(48, 38), _stars, 3, Color("d1851e"), Color(INK_SOFT, 0.25))
+		UIKit.draw_stars(self, Vector2(48, 38), _stars, 3,
+			Color("b02020") if _tier == GameState.Tier.BOSS else Color("d1851e"), Color(INK_SOFT, 0.25))
 		# Кнопка-гвоздик.
 		var pin := Vector2(size.x * 0.5, 4)
 		draw_rect(Rect2(pin + Vector2(-4, -3), Vector2(8, 7)), INK)
@@ -392,3 +410,45 @@ class QuestNote extends Control:
 		c.draw_rect(box.grow(-3), col, false, 1.0)
 		c.draw_string(f, Vector2(-w * 0.5, 3), stamp, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, col)
 		c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Ярлык сложности на листке (EASY / MEDIUM / HARD / BOSS): пиксельная «бирка» цвета тира.
+## Рамка и текст рисуются вместе в экранных пикселях (как PixelLabel), поэтому текст всегда
+## ровно по центру плашки, а края совпадают с пиксельной сеткой при любом масштабе окна.
+class TierBadge extends Control:
+	const FS := 20                     # экранные px (2x сетки Fusion Pixel)
+	const PAD := Vector2(8, 5)
+	var _text: String = ""
+	var _color: Color = Color.WHITE
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+	func set_tier(text: String, color: Color) -> void:
+		_text = text
+		_color = color
+		queue_redraw()
+
+	func _draw() -> void:
+		if _text == "":
+			return
+		var k := get_global_transform_with_canvas().get_scale().x
+		k = k if k > 0.001 else 1.0
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0 / k, 1.0 / k))
+		var f := UIKit.font()
+		var cap := ceilf(FS * PixelLabel.CAP_EM)
+		var tw := ceilf(f.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1, FS).x)
+		var w := tw + PAD.x * 2.0
+		var h := cap + PAD.y * 2.0
+		var ink := Color("25131a")
+		# Тень, контур, заливка, блик сверху и затемнение снизу — как кнопки UI-кита.
+		draw_rect(Rect2(2, 2, w, h), Color(0, 0, 0, 0.3))
+		draw_rect(Rect2(0, 0, w, h), ink)
+		draw_rect(Rect2(2, 2, w - 4, h - 4), _color)
+		draw_rect(Rect2(2, 2, w - 4, 2), _color.lightened(0.3))
+		draw_rect(Rect2(2, h - 4, w - 4, 2), _color.darkened(0.3))
+		var pos := Vector2(PAD.x, PAD.y + cap)
+		draw_string_outline(f, pos, _text, HORIZONTAL_ALIGNMENT_LEFT, -1, FS, 4, _color.darkened(0.55))
+		draw_string(f, pos, _text, HORIZONTAL_ALIGNMENT_LEFT, -1, FS, Color.WHITE)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

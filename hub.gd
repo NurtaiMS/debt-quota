@@ -67,7 +67,11 @@ var _departing: bool = false
 var meditation: Meditation
 var harbor: Harbor
 var intro: IntroCutscene
+var ending: EndingCutscene
 var _portal_hint_cd: float = 0.0
+## Звуки природы (tools/gen_ambience.py): птицы поют днём, к вечеру затихают, ночью молчат.
+const BIRDS_DB := -14.0
+var _birds: AudioStreamPlayer
 var _beacon: PortalBeacon
 ## Точка «ног» в центре платформы портала (относительно ForestPortal).
 const PORTAL_CENTER := Vector2(0, 2)
@@ -126,8 +130,30 @@ func _ready() -> void:
 	shop_window.hide()
 	end_panel.hide()
 	_build_shop_rows()
+	_setup_ambience()
 	_place_player()
 	_on_arrival.call_deferred()
+
+
+func _setup_ambience() -> void:
+	var stream := Sfx.load_loop("res://Audio/hub_birds.wav")
+	if stream == null:
+		return
+	_birds = AudioStreamPlayer.new()
+	_birds.name = "Birds"
+	_birds.stream = stream
+	_birds.volume_db = -60.0
+	add_child(_birds)
+	_birds.play(randf() * stream.get_length())
+
+
+## Птицы поют днём: громкость от света суток (ночью молчат), плавно.
+func _update_ambience(delta: float) -> void:
+	if _birds == null:
+		return
+	var day := clampf(1.0 - GameState.darkness() * 1.6, 0.0, 1.0)
+	var target := lerpf(-60.0, BIRDS_DB, day)
+	_birds.volume_db = move_toward(_birds.volume_db, target, delta * 20.0)
 
 
 ## Возвращение из level_1 — в центр платформы портала, иначе — на поляне в центре.
@@ -154,6 +180,9 @@ func _place_player() -> void:
 
 
 func _on_arrival() -> void:
+	if GameState.ending_pending != "":
+		_play_ending(GameState.ending_pending)
+		return
 	if GameState.intro_pending and GameState.day == 1 and GameState.last_contract_day == 0 			and not GameState.is_game_over:
 		_play_intro()
 		return
@@ -177,6 +206,18 @@ func _on_arrival() -> void:
 				head += " Quest failed: %s." % r["title"]
 			GameState.last_quest_result = {}
 		hud.show_hint("%s %s" % [head, _deadline_text()], 5.0)
+	_announce_boss()
+
+
+## Последний этап долга: по острову ползут слухи о проснувшемся големе (один раз).
+func _announce_boss() -> void:
+	if GameState.boss_announced or not GameState.is_boss_available() or GameState.is_game_over:
+		return
+	GameState.boss_announced = true
+	await get_tree().create_timer(5.6).timeout
+	if is_inside_tree():
+		var when := "is up" if GameState.board_has_boss() else "goes up next morning"
+		hud.show_hint("Rumor: a Stone Golem woke in the ruins. A WANTED poster %s!" % when, 5.0)
 
 
 ## Вступление: лодка, пристань, торговец рассказывает про долг (только в начале новой игры).
@@ -194,8 +235,9 @@ func _play_intro() -> void:
 
 ## Часы стоят, пока открыто окно, диалог или итоговая панель (время не «съедается» меню).
 func _process(delta: float) -> void:
-	GameState.clock_paused = _open_window != null or dialogue.is_open() or end_panel.visible or _departing 		or meditation.is_active() or (intro != null and intro.blocking)
+	GameState.clock_paused = _open_window != null or dialogue.is_open() or end_panel.visible or _departing 		or meditation.is_active() or (intro != null and intro.blocking) or ending != null
 	_portal_hint_cd = maxf(0.0, _portal_hint_cd - delta)
+	_update_ambience(delta)
 
 
 func _exit_tree() -> void:
@@ -314,7 +356,7 @@ func _find_custom(file_name: String) -> String:
 
 func _on_zone_entered(zone: Interactable) -> void:
 	_focused = zone
-	if intro != null and intro.blocking:
+	if (intro != null and intro.blocking) or ending != null:
 		return
 	if _open_window == null and not dialogue.is_open() and not end_panel.visible:
 		prompt_label.text = zone.prompt_text
@@ -332,6 +374,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if intro != null and intro.blocking:
 		intro.handle_input(event)
+		get_viewport().set_input_as_handled()
+		return
+	if ending != null and ending.blocking:
+		ending.handle_input(event)
 		get_viewport().set_input_as_handled()
 		return
 	if meditation.is_active():
@@ -412,6 +458,8 @@ func _start_merchant_dialogue() -> void:
 		lines.append({"text": "Ночь на дворе... В лес сейчас не суйся — там бродят големы."})
 	elif GameState.phase == GameState.Phase.EVENING:
 		lines.append({"text": "Вечереет. Контракты дают только утром — помедитируй (N) до рассвета."})
+	if GameState.has_stone_heart() and GameState.debt_total > 0:
+		lines.append({"text": "Это... сердце Каменного Голема?! Отдай его мне — и считай, что целый взнос уплачен!"})
 	lines.append({"text": "Привет, путник! Продать добычу или прикупить зелий?", "choices": MERCHANT_CHOICES})
 	_merchant_talk(true)
 	_say(lines)
@@ -428,8 +476,16 @@ func _on_dialogue_choice(choice_id: String) -> void:
 			var due := GameState.current_due()
 			if GameState.can_pay_installment():
 				GameState.pay_installment()
-				if GameState.debt_total <= 0:
+				if GameState.debt_total <= 0 and GameState.last_paid_with_heart:
+					_say([{"text": "Сердце древнего голема... Такого я не видел сорок лет. Долг закрыт — ты свободен!"}])
+				elif GameState.debt_total <= 0:
 					_say([{"text": "Последний взнос! Долг закрыт — ты свободен, путник!"}])
+				elif GameState.last_paid_with_heart:
+					_say([
+						{"text": "Каменное сердце! Беру вместо взноса в %dg. Осталось %dg." % [due, GameState.debt_total]},
+						{"text": "Следующий — к %d-му дню. Что-нибудь ещё?" % GameState.deadline_day,
+							"choices": MERCHANT_CHOICES},
+					])
 				else:
 					_say([
 						{"text": "Спасибо! Взнос %dg принят. Осталось %dg." % [due, GameState.debt_total]},
@@ -444,6 +500,8 @@ func _on_dialogue_choice(choice_id: String) -> void:
 
 
 func _on_dialogue_closed() -> void:
+	if ending != null:
+		return   # финал сам ведёт сцену дальше
 	if _open_window:
 		return   # диалог закрылся, чтобы открыть лавку
 	_merchant_talk(false)
@@ -523,7 +581,7 @@ func _on_portal_entered(body: Node2D) -> void:
 		return
 	_departing = true
 	prompt_panel.hide()
-	hud.show_hint("To the forest!", 1.5)
+	hud.show_hint("To the ruins... The golem awaits." if GameState.is_boss_quest() else "To the forest!", 1.5)
 	TeleportFX.depart(player, portal.global_position + PORTAL_CENTER, func() -> void:
 		if not GameState.start_run():
 			_departing = false
@@ -545,6 +603,7 @@ func _on_meditation_finished(hours: float, new_day: bool) -> void:
 	_resume_play()
 	if new_day:
 		hud.show_hint("Day %d, %s - you feel rested. %s" % [GameState.day, GameState.clock_text(), _deadline_text()], 3.5)
+		_announce_boss()
 	else:
 		hud.show_hint("You meditated for %d h. It is %s." % [maxi(1, roundi(hours)), GameState.clock_text()], 2.5)
 
@@ -665,11 +724,14 @@ func _refresh_shop() -> void:
 	shop_gold_label.text = "Gold: %dg" % GameState.gold
 	shop_debt_label.text = "Installment: %dg (day %d) / Debt: %dg" % [due, GameState.deadline_day, GameState.debt_total]
 	sell_all_button.disabled = value <= 0 or GameState.is_game_over
-	pay_button.label_text = "Pay %dg" % due
+	pay_button.label_text = "Pay: Heart" if GameState.has_stone_heart() else "Pay %dg" % due
 	pay_button.disabled = not GameState.can_pay_installment()
 	var left := GameState.runs_until_deadline()
 	if GameState.debt_total <= 0:
 		shop_status_label.text = "Debt paid off. Pleasure doing business!"
+		shop_status_label.modulate = COLOR_OK
+	elif GameState.has_stone_heart():
+		shop_status_label.text = "Stone Heart pays one installment!"
 		shop_status_label.modulate = COLOR_OK
 	elif GameState.gold >= due:
 		shop_status_label.text = "You can pay the installment now (%d day%s left)." % [maxi(left, 0), "" if left == 1 else "s"]
@@ -694,7 +756,10 @@ func _on_sell_all_pressed() -> void:
 func _on_pay_pressed() -> void:
 	var due := GameState.current_due()
 	if GameState.pay_installment() and GameState.debt_total > 0:
-		hud.show_hint("Paid %dg. Next one due by day %d." % [due, GameState.deadline_day], 2.0)
+		if GameState.last_paid_with_heart:
+			hud.show_hint("The Stone Heart covers %dg! Next one due by day %d." % [due, GameState.deadline_day], 2.5)
+		else:
+			hud.show_hint("Paid %dg. Next one due by day %d." % [due, GameState.deadline_day], 2.0)
 
 
 func _refresh_windows() -> void:
@@ -724,7 +789,25 @@ func _on_debt_cleared() -> void:
 	_show_victory()
 
 
+## Финал (ending_cutscene.gd): "golem" — после обвала руин, "paid" — последний взнос золотом.
+func _play_ending(kind: String) -> void:
+	if ending != null:
+		return
+	GameState.ending_pending = kind
+	if _open_window:
+		_open_window.hide()
+		_open_window = null
+	prompt_panel.hide()
+	ending = EndingCutscene.new()
+	add_child(ending)
+	ending.setup(self, player, harbor, kind)
+	ending.play()
+
+
 func _show_victory() -> void:
+	if GameState.ending_pending == "" and not GameState.is_game_over:
+		_play_ending("paid")
+		return
 	_show_end("DEBT CLEARED!", "All %dg paid in %d days." % [GameState.START_DEBT, GameState.day],
 		"The island is yours. Thanks for playing!")
 

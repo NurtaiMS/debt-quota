@@ -9,6 +9,8 @@ extends CanvasLayer
 ## hub_mode = true (в hub.tscn): карточка показывает долг, трофеи уровня не считаются.
 
 @export var hub_mode: bool = false
+## Подсказка «Day N. Leave by a portal before night» при входе на уровень (на арене — своя катсцена).
+@export var show_intro_hint: bool = true
 
 const ROOM_NAMES := {
 	"R2": "Slime Hall", "R3": "Mushroom Grove", "R4": "Bush Crossing",
@@ -68,7 +70,7 @@ func _ready() -> void:
 
 	_connect_world.call_deferred()
 	_layout.call_deferred()
-	if not hub_mode:
+	if not hub_mode and show_intro_hint:
 		_show_hint.call_deferred("Day %d. Leave by a portal before night - at night they get sealed!" % GameState.day, 4.0)
 
 
