@@ -311,7 +311,7 @@ func _show_end_screen() -> void:
 		row.add_child(v)
 		rows.append(row)
 
-	var credits := UIKit.label("SUNSTONE  -  made with love and Claude\nFont: Fusion Pixel by TakWolf (OFL)  -  art credits in CREDITS.md\nThanks for playing!",
+	var credits := UIKit.label("SUNSTONE  -  made by NE BOLTAI\nFont: Fusion Pixel by TakWolf (OFL)  -  art credits in CREDITS.md\nThanks for playing!",
 		20, UIKit.C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	credits.position = Vector2(0, 222)
 	credits.size = Vector2(640, 40)
