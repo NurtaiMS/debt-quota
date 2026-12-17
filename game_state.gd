@@ -51,7 +51,7 @@ const CLEAR_BONUS := 15
 ## Полный цикл суток в секундах реального времени (06:00 -> 06:00 следующего дня).
 const CYCLE_LENGTH := 360.0
 enum Phase { MORNING, DAY, EVENING, NIGHT }
-## Начало фаз в долях цикла: утро 72с (06-09), день 192с (09-17), вечер 96с (17-21), ночь 120с (21-06).
+## Начало фаз в долях цикла: утро 54с (06-09), день 144с (09-17), вечер 72с (17-21), ночь 90с (21-06).
 const PHASE_STARTS := [0.0, 0.15, 0.55, 0.75]
 const PHASE_HOURS := [6.0, 9.0, 17.0, 21.0, 30.0]   # часы на границах фаз (30 = 06:00 след. дня)
 const PHASE_NAMES := ["Morning", "Day", "Evening", "Night"]
@@ -648,6 +648,8 @@ func _generate_board() -> void:
 		if slot == boss_slot:
 			q = BOSS_QUEST.duplicate()
 			q["gold"] = int(q["gold"]) + 10 * maxi(0, diff - BOSS_UNLOCK_INSTALLMENTS)
+			if day_modifier() == "bounty":
+				q["gold"] = roundi(int(q["gold"]) * 1.25 / 5.0) * 5
 		else:
 			q = _roll_quest(rng, _roll_tier(rng, weights), diff, used_types)
 		q["id"] = "d%d_s%d" % [day, slot]
@@ -764,14 +766,16 @@ func is_boss_quest(q: Dictionary = {}) -> bool:
 ## Арена: Каменный Голем повержен в этой вылазке.
 func on_boss_slain() -> void:
 	boss_slain_in_run = true
-	boss_defeated = true
 	quest_changed.emit()
 
 
 ## Конец игры: вылазка завершается без обычного возврата через портал (обвал руин или
 ## последний взнос), хаб при входе проиграет финальную катсцену (ending_cutscene.gd).
 func start_ending(kind: String) -> void:
-	ending_pending = kind
+	# Если долг уже провален (вторая просрочка), финала нет — хаб покажет Game Over.
+	ending_pending = "" if is_game_over else kind
+	if kind == "golem" and not is_game_over:
+		boss_defeated = true
 	active_quest = {}
 	quest_state = QuestState.NONE
 	_active_board_index = -1
@@ -1121,6 +1125,11 @@ func pay_installment() -> bool:
 	if debt_total <= 0:
 		debt_cleared.emit()
 	return true
+
+
+## Сколько всего заплачено за долг: сам долг плюс штрафы за каждую просрочку.
+func debt_paid_total() -> int:
+	return START_DEBT + strikes * LATE_FEE
 
 
 func get_installments_total() -> int:

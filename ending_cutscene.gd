@@ -293,7 +293,7 @@ func _show_end_screen() -> void:
 
 	var stats := [
 		["Days on the island", str(GameState.day)],
-		["Debt repaid", "%dg" % GameState.START_DEBT],
+		["Debt repaid", "%dg" % GameState.debt_paid_total()],
 		["Late payments", str(GameState.strikes)],
 		["Stone Golem", "Slain" if GameState.boss_defeated else "Still sleeping"],
 		["Blade / Armor", "Lv%d / Lv%d" % [GameState.upgrade_levels.get("blade", 0), GameState.upgrade_levels.get("armor", 0)]],

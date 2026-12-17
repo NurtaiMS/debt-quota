@@ -10,7 +10,7 @@ extends Control
 
 const N := 34                       # размер циферблата в HUD-пикселях
 const SEGMENTS := 16
-const HAND_STEPS := 128             # шагов стрелки за сутки (~3.75 c на шаг)
+const HAND_STEPS := 128             # шагов стрелки за сутки (~2.8 c на шаг)
 const PAD := 4.0
 ## Ширина колонки текста справа от циферблата («Evening 21:00» шрифтом 20px — 67 ед.).
 const TEXT_W := 70.0

@@ -641,7 +641,7 @@ func _drop_rock(at: Vector2, warn: float, damaging: bool) -> void:
 	var rock := _FallingRock.new()
 	rock.position = at
 	rock.warn = warn
-	rock.damaging = damaging
+	rock.damaging = damaging and not _finished
 	rock.player = player
 	rock.landed.connect(_on_rock_landed)
 	overhead.add_child(rock)
@@ -681,7 +681,7 @@ func _drop_slab(start: Vector2, target: Vector2, warn: float, damaging: bool, k:
 	slab.position = target
 	slab.start = start
 	slab.warn = warn
-	slab.damaging = damaging
+	slab.damaging = damaging and not _finished
 	slab.player = player
 	if not straight:
 		slab.region = SLAB_REGIONS[randi() % SLAB_REGIONS.size()]
@@ -869,9 +869,14 @@ func _on_golem_died() -> void:
 	_finished = true
 	_fight = false
 	GameState.on_boss_slain()
-	for rock in overhead.get_children():
-		if rock is _FallingRock:
-			(rock as _FallingRock).damaging = false
+	GameState.clock_paused = true      # пока рушатся руины, новый день (и просрочка) не наступит
+	# Всё, что уже летит с потолка, больше не ранит: герой не должен погибнуть в обвале после победы.
+	for layer: Node in [overhead, fx_layer]:
+		for n in layer.get_children():
+			if n is _FallingRock:
+				(n as _FallingRock).damaging = false
+			elif n is _Slab:
+				(n as _Slab).damaging = false
 	# Миньоны рассыпаются вместе с хозяином.
 	for m in _minions:
 		if is_instance_valid(m) and m.has_method("take_damage"):

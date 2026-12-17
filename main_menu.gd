@@ -196,6 +196,76 @@ func _build_title() -> void:
 	tag.position = Vector2(x + 2, bottom + 11)
 	tag.size = Vector2(200, 12)
 	_title.add_child(tag)
+	_build_demo_badge(x + logo.size.x * TITLE_SCALE - 2.0, bottom + 10)
+
+
+## «DEMO» под логотипом справа, в стиле названия: пиксельный градиент от золота к фиолету
+## (как закат на фоне), тёмная обводка и тень, по бокам — ромбики.
+const DEMO_BANDS := [   # [строка-начало в пикселях шрифта, цвет] — сверху вниз
+	[-3, Color("fff1b8")], [2, Color("ffd569")], [3, Color("f59a6a")], [4, Color("e070b0")], [5, Color("a860d8")],
+]
+
+
+const DEMO_PX := 30          # 3x пиксель шрифта: мельче названия, но градиент читается
+
+
+func _build_demo_badge(right: float, top: float) -> void:
+	var box := Control.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title.add_child(box)
+	# Тень и обводка — тёмные копии под цветными полосами.
+	var shadow := _demo_label(Color("1a0d22"), 6)
+	shadow.modulate.a = 0.85
+	box.add_child(shadow)
+	var outline := _demo_label(UIKit.C_INK, 6)
+	box.add_child(outline)
+	var w := outline.get_minimum_size().x
+	var h := outline.get_minimum_size().y
+	for l: PixelLabel in [shadow, outline]:
+		l.size = Vector2(w, h)
+	shadow.position = Vector2(0, 3)
+	# Верх заглавных: базовая линия PixelLabel = центр + 0.3 em, высота заглавных 0.7 em (14 px).
+	var fs := PixelLabel.px(DEMO_PX)
+	var cap_top := roundf(h * 0.5 + fs * PixelLabel.VISUAL_HALF_HEIGHT_EM - fs * PixelLabel.CAP_EM)
+	var unit := fs / 10.0                     # один пиксель шрифта на экране
+	for i in DEMO_BANDS.size():
+		var y0: float = cap_top + float(DEMO_BANDS[i][0]) * unit
+		var y1: float = cap_top + float(DEMO_BANDS[i + 1][0]) * unit if i + 1 < DEMO_BANDS.size() else h + 4.0
+		var clip := Control.new()
+		clip.clip_contents = true
+		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip.position = Vector2(0, y0)
+		clip.size = Vector2(w, y1 - y0)
+		box.add_child(clip)
+		var band := _demo_label(DEMO_BANDS[i][1], 0)
+		band.size = Vector2(w, h)
+		band.position = Vector2(0, -y0)
+		clip.add_child(band)
+	# Ромбики по бокам.
+	for side in [-1.0, 1.0]:
+		var d := ColorRect.new()
+		d.color = UIKit.C_GOLD
+		d.size = Vector2(6, 6)
+		d.pivot_offset = Vector2(3, 3)
+		d.rotation = PI / 4
+		d.position = Vector2((w * 0.5 + side * (w * 0.5 + 8.0)) - 3.0, cap_top + fs * 0.35 - 3.0)
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(d)
+		var tw := create_tween().set_loops()
+		tw.tween_property(d, "color", Color("c890ff"), 1.1).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(d, "color", UIKit.C_GOLD, 1.1).set_trans(Tween.TRANS_SINE)
+	box.size = Vector2(w, h)
+	box.position = Vector2(roundf(right - w - 12.0), roundf(top - 1.0))
+	# Мягкое свечение, чтобы взгляд цеплялся.
+	var t := create_tween().set_loops()
+	t.tween_property(box, "modulate", Color(1.15, 1.12, 1.15), 1.1).set_trans(Tween.TRANS_SINE)
+	t.tween_property(box, "modulate", Color.WHITE, 1.1).set_trans(Tween.TRANS_SINE)
+
+
+func _demo_label(color: Color, outline: int) -> PixelLabel:
+	var l := UIKit.label("DEMO", DEMO_PX, color, HORIZONTAL_ALIGNMENT_CENTER)
+	l.outline_px = outline
+	return l
 
 
 func _build_menu() -> void:

@@ -85,11 +85,15 @@ func _setup_hp_bar() -> void:
 	_hp_bar.name = "HPBar"
 	add_child(_hp_bar)
 	# Шкала — сразу под кругом коллизии, с учётом масштаба (у слайма scale = 3 на корне).
+	_update_hp_bar_offset()
+	_hp_bar.set_hp(hp, max_hp)
+	_update_hp_bar_position()
+
+
+func _update_hp_bar_offset() -> void:
 	var circle := body_shape.shape as CircleShape2D
 	var radius: float = circle.radius * absf(body_shape.global_scale.y) if circle else 16.0
 	_hp_bar_offset = Vector2(0, roundf(radius) + 12.0)
-	_hp_bar.set_hp(hp, max_hp)
-	_update_hp_bar_position()
 
 
 func _update_hp_bar_position() -> void:
@@ -318,6 +322,7 @@ func make_elite(gold: int) -> void:
 	scale *= 1.25
 	animated_sprite.self_modulate = ELITE_TINT
 	if _hp_bar:
+		_update_hp_bar_offset()        # элита крупнее — шкала ниже, чтобы не налезала на тело
 		_hp_bar.set_hp(hp, max_hp)
 	var sparks := CPUParticles2D.new()
 	sparks.amount = 10

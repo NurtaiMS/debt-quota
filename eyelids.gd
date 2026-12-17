@@ -60,8 +60,15 @@ func _draw() -> void:
 		return
 	# Полуоткрытая щель: половина высоты просвета в центре.
 	var half := h * 0.5 * ease(open, 0.6) * 1.15
-	var top := PackedVector2Array([Vector2(0, -2), Vector2(w, -2)])
-	var bottom := PackedVector2Array([Vector2(0, h + 2), Vector2(w, h + 2)])
+	if half < 2.0:
+		# Глаза закрыты: дуга вырождается в прямую, и многоугольник не триангулируется.
+		draw_rect(Rect2(0, 0, w, h), Color.BLACK)
+		return
+	# Внешний край века — всегда за самой дальней точкой дуги, иначе при широко открытых глазах
+	# дуга пересекает край и многоугольник становится самопересекающимся.
+	var outer := maxf(2.0, half - h * 0.5 + 2.0)
+	var top := PackedVector2Array([Vector2(0, -outer), Vector2(w, -outer)])
+	var bottom := PackedVector2Array([Vector2(0, h + outer), Vector2(w, h + outer)])
 	for i in range(STEPS, -1, -1):
 		var x := w * i / STEPS
 		var arc := sin(PI * x / w)

@@ -376,8 +376,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		intro.handle_input(event)
 		get_viewport().set_input_as_handled()
 		return
-	if ending != null and ending.blocking:
-		ending.handle_input(event)
+	if ending != null:
+		# Финальная сцена и экран «FREE AT LAST»: хаб за ними не должен реагировать на клавиши,
+		# но разговор с торговцем внутри финала листается как обычно.
+		if ending.blocking:
+			ending.handle_input(event)
+		elif dialogue.is_open():
+			dialogue.handle_input(event)
 		get_viewport().set_input_as_handled()
 		return
 	if meditation.is_active():
@@ -808,7 +813,7 @@ func _show_victory() -> void:
 	if GameState.ending_pending == "" and not GameState.is_game_over:
 		_play_ending("paid")
 		return
-	_show_end("DEBT CLEARED!", "All %dg paid in %d days." % [GameState.START_DEBT, GameState.day],
+	_show_end("DEBT CLEARED!", "All %dg paid in %d days." % [GameState.debt_paid_total(), GameState.day],
 		"The island is yours. Thanks for playing!")
 
 
